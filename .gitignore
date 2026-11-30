@@ -218,3 +218,15 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+
+data/raw/
+*.osm.pbf
+
+data/processed/
+*.gpkg
+
+data/reports/
+*.csv
+*.html
+
