@@ -230,3 +230,10 @@ data/reports/
 *.csv
 *.html
 
+.clinerules/
+
+.clineignore
+
+.vscode/
+
+docs/
