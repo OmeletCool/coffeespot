@@ -1,0 +1,8 @@
+﻿layer,objects,geometry_types,file,definition
+stops,28219,LineString|Point|Polygon,data/processed/infra_stops.gpkg,highway=bus_stop; public_transport=platform/stop_position; railway=tram_stop/halt
+metro,1549,Point,data/processed/infra_metro.gpkg,railway=station + station=subway; railway=subway_entrance
+offices,7853,MultiPolygon|Point|Polygon,data/processed/infra_offices.gpkg,office=*
+universities,671,MultiPolygon|Point|Polygon,data/processed/infra_universities.gpkg,amenity=university/college
+housing,75055,MultiPolygon|Polygon,data/processed/infra_housing.gpkg,building=residential/apartments/dormitory/house/detached/terrace/semidetached_house
+shops,54080,MultiPolygon|Point|Polygon,data/processed/infra_shops.gpkg,shop=*
+parks,18889,MultiPolygon|Point|Polygon,data/processed/infra_parks.gpkg,leisure=park/garden/playground

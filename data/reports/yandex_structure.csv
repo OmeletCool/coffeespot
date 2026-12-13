@@ -1,0 +1,6 @@
+﻿column,dtype,missing_count,missing_percent,unique_count
+address,str,0,0.0,191925
+name_ru,str,970,0.19,148456
+rating,int64,0,0.0,6
+rubrics,str,0,0.0,31793
+text,str,0,0.0,499885
