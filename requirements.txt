@@ -1,0 +1,13 @@
+pandas==3.1.1
+geopandas==1.2.0
+pyogrio==0.13.0
+pyarrow==26.0.1
+shapely==2.2.0
+pyrosm==0.29.1
+osmnx==2.2.0
+folium==1.0.0
+streamlit==1.68.0
+streamlit-folium==0.28.1
+psycopg[binary]==3.3.10
+SQLAlchemy==2.1.10
+GeoAlchemy2==0.21.0

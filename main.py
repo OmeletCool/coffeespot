@@ -1,14 +1,8 @@
-"""Оркестратор этапов проекта coffeespot.
+"""Оркестратор этапов coffeespot.
 
-Запускает этапы пайплайна по имени. Этапы, результаты которых уже
-зафиксированы в репозитории, по умолчанию пропускаются, чтобы не
-обращаться повторно к внешним сервисам (Nominatim, Overpass) и не
-пересчитывать тяжёлые выгрузки. Флаг --force перезапускает этап.
-
-Примеры:
+Запуск:
     python main.py --list
-    python main.py --stage all
-    python main.py --stage map --force
+    python main.py --stage <этап> [--force]
 """
 
 from __future__ import annotations
@@ -20,8 +14,6 @@ from typing import Callable
 
 ROOT = Path(__file__).resolve().parent
 
-# Этап -> файл-маркер: если он существует, результат этапа уже получен
-# и этап можно пропустить.
 STAGE_TARGETS = {
     "reviews": ROOT / "data" / "reports" / "yandex_coffee_moscow_orgs.csv",
     "osm": ROOT / "data" / "processed" / "cafes.gpkg",
@@ -30,10 +22,19 @@ STAGE_TARGETS = {
     "match": ROOT / "data" / "reports" / "osm_match.csv",
     "history": ROOT / "data" / "reports" / "overpass_history.csv",
     "infra": ROOT / "data" / "processed" / "infra_housing.gpkg",
+    "storage": ROOT / "data" / "reports" / "db_load_summary.csv",
 }
 
-# Порядок полного прогона: каждый этап зависит от предыдущих.
-STAGE_ORDER = ("reviews", "osm", "map", "geocode", "match", "history", "infra")
+STAGE_ORDER = (
+    "reviews",
+    "osm",
+    "map",
+    "geocode",
+    "match",
+    "history",
+    "infra",
+    "storage",
+)
 
 
 def _run_reviews() -> int:
@@ -82,6 +83,13 @@ def _run_infra() -> int:
     return main()
 
 
+def _run_storage() -> int:
+    from source.load_db import main
+
+    # DSN из COFFEESPOT_DSN; --recreate задаётся при прямом запуске.
+    return main([])
+
+
 STAGE_ACTIONS: dict[str, Callable[[], int]] = {
     "reviews": _run_reviews,
     "osm": _run_osm,
@@ -90,11 +98,11 @@ STAGE_ACTIONS: dict[str, Callable[[], int]] = {
     "match": _run_match,
     "history": _run_history,
     "infra": _run_infra,
+    "storage": _run_storage,
 }
 
 
 def run_stage(name: str, force: bool) -> int:
-    """Выполняет этап, если его результат отсутствует или задан --force."""
     target = STAGE_TARGETS[name]
 
     if target.exists() and not force:

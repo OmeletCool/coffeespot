@@ -1,14 +1,4 @@
-"""Проверка принадлежности координат административным границам Москвы.
-
-Реализованы две независимые проверки:
-
-1. Грубая рамка (bounding box) — быстрая отсечка заведомо чужих точек.
-2. Проверка по реальной границе субъекта РФ «Москва» из локального
-   GeoJSON, если файл границы присутствует в проекте.
-
-Рамка Москвы намеренно шире городской черты: она включает Новую Москву
-(ТиНАО), вытянутую на юго-запад до ~37.0° в.д.
-"""
+"""Проверка принадлежности координат Москве: рамка и граница из GeoJSON."""
 
 from __future__ import annotations
 
@@ -18,9 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Границы субъекта РФ «Москва» (включая Новую Москву).
-# Значения намеренно с запасом: задача — отсечь другие города,
-# а не проверить точное попадание в квартал.
+# С запасом: включает Новую Москву.
 MOSCOW_BBOX = {
     "min_lat": 55.14,
     "max_lat": 56.03,
@@ -28,7 +16,6 @@ MOSCOW_BBOX = {
     "max_lon": 37.97,
 }
 
-# Возможные расположения файла с точной границей.
 BOUNDARY_CANDIDATES = (
     ROOT / "data" / "raw" / "moscow_boundary.geojson",
     ROOT / "data" / "reference" / "moscow_boundary.geojson",
@@ -37,7 +24,6 @@ BOUNDARY_CANDIDATES = (
 
 
 def find_boundary_file() -> Path | None:
-    """Возвращает путь к файлу границы, если он есть в проекте."""
     for candidate in BOUNDARY_CANDIDATES:
         if candidate.exists():
             return candidate
@@ -45,7 +31,6 @@ def find_boundary_file() -> Path | None:
 
 
 def in_bbox(lat: float | None, lon: float | None) -> bool:
-    """Проверяет попадание точки в грубую рамку Москвы."""
     if lat is None or lon is None:
         return False
     return (
@@ -55,7 +40,6 @@ def in_bbox(lat: float | None, lon: float | None) -> bool:
 
 
 def _iter_rings(geometry: dict):
-    """Перебирает координатные кольца полигона или мультиполигона."""
     geo_type = geometry.get("type")
     coords = geometry.get("coordinates") or []
 
@@ -69,7 +53,6 @@ def _iter_rings(geometry: dict):
 
 
 def _point_in_ring(lat: float, lon: float, ring: list) -> bool:
-    """Алгоритм трассировки луча (ray casting) для одного кольца."""
     inside = False
     count = len(ring)
     if count < 3:
@@ -77,7 +60,7 @@ def _point_in_ring(lat: float, lon: float, ring: list) -> bool:
 
     j = count - 1
     for i in range(count):
-        # GeoJSON хранит координаты как [долгота, широта].
+        # В GeoJSON порядок [lon, lat].
         xi, yi = ring[i][0], ring[i][1]
         xj, yj = ring[j][0], ring[j][1]
 
@@ -94,7 +77,6 @@ def _point_in_ring(lat: float, lon: float, ring: list) -> bool:
 
 
 def load_boundary(boundary_path: Path | str | None = None) -> dict | None:
-    """Загружает геометрию границы Москвы из GeoJSON."""
     path = Path(boundary_path) if boundary_path else find_boundary_file()
     if path is None or not path.exists():
         return None
@@ -119,18 +101,7 @@ def in_moscow_boundary(
     lon: float | None,
     boundary: dict | None = None,
 ) -> tuple[bool, str]:
-    """Проверяет, находится ли точка в границах Москвы.
-
-    Args:
-        lat: Широта.
-        lon: Долгота.
-        boundary: Заранее загруженная геометрия границы. Если None,
-            граница ищется в проекте; при отсутствии файла
-            используется только рамка.
-
-    Returns:
-        Кортеж (в_границах, пояснение).
-    """
+    """Возвращает (в границах ли, пояснение)."""
     if lat is None or lon is None:
         return False, "нет координат"
 
@@ -147,8 +118,6 @@ def in_moscow_boundary(
     if not rings:
         return True, "внутри рамки (граница без колец)"
 
-    # Первое кольцо каждого полигона — внешний контур,
-    # последующие — дырки. Точка должна быть в контуре и не в дырке.
     if any(_point_in_ring(lat, lon, ring) for ring in rings):
         return True, "внутри границы Москвы"
 

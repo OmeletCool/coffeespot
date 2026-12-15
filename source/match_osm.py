@@ -1,33 +1,7 @@
 """Сопоставление организаций Яндекса с кофейнями OSM.
 
-Организации Яндекса не имеют id и координат: положение берётся из
-геокодирования адреса (здание, а не POI), поэтому сопоставление
-пространственное. Уровень надёжности определяется комбинацией
-совпадения названия и расстояния до кофейни OSM.
-
-Уровни (по убыванию надёжности):
-    exact  — название совпадает и объект ближе 80 м;
-    high   — название почти совпадает и объект ближе 120 м;
-    medium — частичное совпадение названия либо близкая кофейня
-             с другим названием (возможно переименование);
-    low    — рядом есть кофейня, но название не подтверждено;
-    unmatched — кофейни в радиусе поиска нет либо нет координат.
-
-Автоматическому анализу по умолчанию подлежат только exact и high.
-
-Запуск:
-    python -m source.match_osm
-
-Вход:
-    data/reports/geocode_resolved.csv
-    data/processed/cafes.gpkg
-Выход:
-    data/reports/osm_match.csv
-    data/reports/osm_match_summary.csv
-    data/reports/osm_match.txt
-    data/processed/matched_organizations.gpkg
-    data/processed/cafes_with_success.gpkg
-"""
+Уровни: exact/high/medium/low/unmatched; в анализ идут exact и high.
+Расстояния — в EPSG:32637 (UTM 37N), радиус поиска — 200 м."""
 
 from __future__ import annotations
 
@@ -47,7 +21,6 @@ from .yandex_success import (
     TRUSTED_MATCH_LEVELS,
     YandexReviewsSuccessSource,
 )
-
 
 ROOT = Path(__file__).resolve().parent.parent
 RESOLVED_CSV = ROOT / "data" / "reports" / "geocode_resolved.csv"
@@ -84,16 +57,7 @@ def classify_match(
     distance_m: float,
     cafe_category: str,
 ) -> tuple[str, str]:
-    """Определяет уровень надёжности одного кандидата.
-
-    Args:
-        similarity: Совпадение названия 0.0–1.0.
-        distance_m: Расстояние от адреса организации до кофейни OSM.
-        cafe_category: Категория кофейни в cafes.gpkg.
-
-    Returns:
-        Кортеж (уровень, пояснение).
-    """
+    """Возвращает (уровень, пояснение) для кандидата."""
     if similarity >= EXACT_MIN_SIMILARITY and distance_m <= EXACT_MAX_DISTANCE_M:
         return MATCH_EXACT, f"название совпадает, {distance_m:.0f} м"
 
@@ -120,21 +84,13 @@ def classify_match(
 
 
 def _text(value: object) -> str:
-    """Приводит значение поля к строке без NaN."""
     if value is None or pd.isna(value):
         return ""
     return str(value).strip()
 
 
 def load_cafes() -> tuple[gpd.GeoDataFrame, gpd.GeoSeries]:
-    """Читает cafes.gpkg и строит точки в метрической системе координат.
-
-    Для полигональных объектов используется representative_point():
-    у 209 объектов нет полей lon/lat, но геометрия есть.
-
-    Returns:
-        Кортеж (таблица кофеен, точки в EPSG:32637).
-    """
+    """Читает cafes.gpkg и строит точки в EPSG:32637."""
     cafes = gpd.read_file(CAFES_FILE)
     if cafes.crs is None:
         raise ValueError("У cafes.gpkg не определена система координат")
@@ -151,13 +107,11 @@ def load_cafes() -> tuple[gpd.GeoDataFrame, gpd.GeoSeries]:
 
 
 def load_success_metrics(org_keys: set[str] | None = None) -> dict[str, object]:
-    """Возвращает показатели популярности по ключу организации."""
     source = YandexReviewsSuccessSource()
     return {metrics.org_key: metrics for metrics in source.load(org_keys)}
 
 
 def org_points(organizations: pd.DataFrame) -> gpd.GeoSeries:
-    """Строит точки организаций, у которых есть координаты."""
     points = gpd.points_from_xy(
         organizations["lon"],
         organizations["lat"],
@@ -172,7 +126,6 @@ def match_organizations(
     cafe_points: gpd.GeoSeries,
     metrics_by_key: dict[str, object],
 ) -> pd.DataFrame:
-    """Сопоставляет организации с кофейнями OSM."""
     tree = STRtree(cafe_points.values)
     cafe_records = cafes.to_dict(orient="records")
     points_by_index = {index: point for index, point in cafe_points.items()}
@@ -310,7 +263,6 @@ def match_organizations(
 
 
 def _cafe_key(osm_type: object, osm_id: object) -> tuple[str, int] | None:
-    """Ключ объекта OSM для объединения таблиц."""
     if osm_id is None or pd.isna(osm_id):
         return None
     return str(osm_type), int(osm_id)
@@ -425,11 +377,7 @@ def build_cafes_with_success(
     cafes: gpd.GeoDataFrame,
     match: pd.DataFrame,
 ) -> gpd.GeoDataFrame:
-    """Добавляет к кофейням метрики популярности сильных совпадений.
-
-    Учитываются только exact и high. Если к одной кофейне привязано
-    несколько организаций, средняя оценка взвешивается по числу отзывов.
-    """
+    """Добавляет к кофейням метрики сильных совпадений."""
     result = cafes.copy()
     result["_key"] = [
         _cafe_key(row.get("osm_type"), row.get("id"))
@@ -506,7 +454,6 @@ def write_text_report(
     summary: pd.DataFrame,
     cafes_success: gpd.GeoDataFrame,
 ) -> None:
-    """Сохраняет текстовый отчёт сопоставления."""
     lines: list[str] = []
     lines.append("СОПОСТАВЛЕНИЕ ОРГАНИЗАЦИЙ ЯНДЕКСА С КОФЕЙНЯМИ OSM")
     lines.append("=" * 70)
@@ -588,7 +535,6 @@ def write_text_report(
 
 
 def save_outputs(match: pd.DataFrame, cafes_success: gpd.GeoDataFrame) -> None:
-    """Сохраняет геоданные сопоставления."""
     located = match[match["lat"].notna() & match["lon"].notna()].copy()
     geometry = gpd.points_from_xy(located["lon"], located["lat"], crs="EPSG:4326")
     organizations = gpd.GeoDataFrame(

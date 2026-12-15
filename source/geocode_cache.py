@@ -1,14 +1,6 @@
-"""Кэш результатов геокодирования адресов.
+"""Кэш геокодирования Nominatim в SQLite.
 
-Кэш хранится в SQLite: это файловая БД, уже входящая в стандартную
-библиотеку Python, поэтому новые зависимости не требуются.
-
-Кэшируются ВСЕ исходы запроса, включая неуспешные и неоднозначные:
-повторный запуск не должен заново обращаться к внешнему сервису
-по тем же адресам. Это требование ограничений Nominatim.
-
-Атрибуция OSM обязательна: данные OpenStreetMap распространяются
-по лицензии ODbL, сведения об источнике сохраняются вместе с кэшем.
+Кэшируются все статусы, включая неуспешные; ключ — (запрос, геокодер).
 """
 
 from __future__ import annotations
@@ -23,7 +15,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CACHE_PATH = ROOT / "data" / "processed" / "geocoding.sqlite"
 
-# Статусы исхода геокодирования.
 STATUS_OK = "ok"
 STATUS_NOT_FOUND = "not_found"
 STATUS_AMBIGUOUS = "ambiguous"
@@ -45,27 +36,7 @@ OSM_ATTRIBUTION = "© OpenStreetMap contributors, ODbL 1.0"
 
 @dataclass
 class GeocodeResult:
-    """Результат геокодирования одного адреса.
-
-    Attributes:
-        query: Исходная строка запроса (как отправлялась).
-        status: Один из STATUS_*.
-        lat: Широта, если найдена.
-        lon: Долгота, если найдена.
-        display_name: Полное имя места от геокодера.
-        osm_type: Тип объекта OSM: node, way или relation.
-        osm_id: Идентификатор объекта OSM.
-        place_class: Класс места OSM (amenity, shop и т.п.).
-        place_type: Тип места OSM (cafe, house и т.п.).
-        importance: Значимость места по версии геокодера.
-        candidates_count: Сколько кандидатов вернул геокодер.
-        quality_score: Оценка качества сопоставления 0.0–1.0.
-        quality_note: Пояснение к оценке качества.
-        geocoder: Идентификатор геокодера.
-        queried_at: Время выполнения запроса (UTC, ISO 8601).
-        source_license: Лицензия источника координат.
-        raw: Сырой ответ геокодера (для отладки и перепроверки).
-    """
+    """Результат геокодирования одного адреса."""
 
     query: str
     status: str
@@ -86,14 +57,12 @@ class GeocodeResult:
     raw: dict = field(default_factory=dict)
 
     def to_row(self) -> dict:
-        """Преобразует результат в плоскую строку для SQLite."""
         data = asdict(self)
         data["raw"] = json.dumps(self.raw, ensure_ascii=False)
         return data
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> "GeocodeResult":
-        """Восстанавливает результат из строки SQLite."""
         data = dict(row)
         raw_value = data.pop("raw", "") or "{}"
         try:
@@ -128,11 +97,7 @@ CREATE TABLE IF NOT EXISTS geocode_cache (
 
 
 class GeocodeCache:
-    """Постоянный кэш результатов геокодирования в SQLite.
-
-    Args:
-        path: Путь к файлу базы кэша. Создаётся при необходимости.
-    """
+    """Постоянный кэш результатов геокодирования в SQLite."""
 
     def __init__(self, path: Path | str | None = None) -> None:
         self.path = Path(path) if path else DEFAULT_CACHE_PATH
@@ -152,11 +117,6 @@ class GeocodeCache:
         self.close()
 
     def get(self, query: str, geocoder: str) -> GeocodeResult | None:
-        """Возвращает закэшированный результат или None.
-
-        Кэшируются все статусы, поэтому результат со статусом
-        not_found тоже будет возвращён — повторный запрос не нужен.
-        """
         cursor = self._conn.execute(
             "SELECT * FROM geocode_cache WHERE query = ? AND geocoder = ?",
             (query, geocoder),
@@ -165,7 +125,6 @@ class GeocodeCache:
         return GeocodeResult.from_row(row) if row else None
 
     def put(self, result: GeocodeResult) -> None:
-        """Сохраняет или перезаписывает результат."""
         row = result.to_row()
         columns = ", ".join(row)
         placeholders = ", ".join(f":{name}" for name in row)
@@ -177,12 +136,10 @@ class GeocodeCache:
             )
 
     def all_results(self) -> list[GeocodeResult]:
-        """Возвращает все записи кэша."""
         cursor = self._conn.execute("SELECT * FROM geocode_cache ORDER BY queried_at")
         return [GeocodeResult.from_row(row) for row in cursor.fetchall()]
 
     def count_by_status(self, geocoder: str | None = None) -> dict[str, int]:
-        """Считает количество записей по статусам."""
         if geocoder:
             cursor = self._conn.execute(
                 "SELECT status, COUNT(*) FROM geocode_cache "
@@ -201,5 +158,4 @@ class GeocodeCache:
 
 
 def utc_now_iso() -> str:
-    """Текущее время в UTC в формате ISO 8601."""
     return datetime.now(timezone.utc).isoformat(timespec="seconds")

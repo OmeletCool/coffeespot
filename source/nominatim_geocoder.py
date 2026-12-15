@@ -1,18 +1,6 @@
-"""Геокодер на базе публичного API Nominatim (OpenStreetMap).
+"""Клиент Nominatim (OpenStreetMap): поиск адреса и оценка кандидатов.
 
-Ограничения и правила использования:
-- не более 1 запроса в секунду (требование политики Nominatim);
-- обязательный идентифицирующий User-Agent;
-- один поток, последовательные запросы;
-- результаты кэшируются, повторные запросы не выполняются.
-
-Назначение: только предварительное обогащение исследовательских данных.
-Nominatim НЕ используется как публичный сервис геокодирования внутри
-приложения и не вызывается из UI.
-
-Атрибуция: данные OpenStreetMap, © OpenStreetMap contributors, ODbL 1.0.
-При распространлении производной базы требования ODbL сохраняются.
-"""
+Лимит — 1 запрос/с, обязательный User-Agent, атрибуция ODbL 1.0."""
 
 from __future__ import annotations
 
@@ -36,40 +24,29 @@ from .geocode_cache import (
 )
 from .moscow_bounds import in_moscow_boundary
 
-
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 
 GEOCODER_ID = "nominatim"
 
-# Минимальный интервал между запросами: 1 запрос в секунду.
 MIN_INTERVAL_SECONDS = 1.0
 
-# Идентифицирующий User-Agent обязателен по политике Nominatim.
 USER_AGENT = (
     "coffeespot-research/0.1 "
     "(student research project; Moscow coffee shop location analysis; "
     "contact: local-project-maintainer)"
 )
 
-# Статусы OSM, при которых точка считается адресной, а не площадной.
+# Адресные типы OSM (дом), не площадные.
 ADDRESS_LIKE_TYPES = ("house", "yes", "building")
 
-# Порог, ниже которого результат считается неоднозначным.
+# Порог статуса ambiguous.
 AMBIGUOUS_SCORE = 0.55
 
 DEFAULT_VIEWBOX = "36.80,56.03,37.97,55.14"
 
 
 class NominatimGeocoder:
-    """Геокодер адресов через Nominatim с кэшем и троттлингом.
-
-    Args:
-        cache: Экземпляр GeocodeCache. Если None, создаётся по умолчанию.
-        interval: Минимальный интервал между сетевыми запросами, сек.
-        timeout: Таймаут запроса, сек.
-        user_agent: Значение заголовка User-Agent.
-        autosave: Сохранять ли результат в кэш автоматически.
-    """
+    """Геокодер адресов через Nominatim с кэшем и троттлингом."""
 
     def __init__(
         self,
@@ -93,7 +70,6 @@ class NominatimGeocoder:
         return GEOCODER_ID
 
     def _throttle(self) -> None:
-        """Выдерживает паузу, чтобы не превысить 1 запрос в секунду."""
         if self._last_request_at is None:
             return
         elapsed = time.monotonic() - self._last_request_at
@@ -102,7 +78,6 @@ class NominatimGeocoder:
             time.sleep(remaining)
 
     def _http_search(self, params: dict[str, str]) -> list[dict]:
-        """Выполняет один HTTP-запрос к Nominatim и возвращает список."""
         url = f"{NOMINATIM_URL}?{urllib.parse.urlencode(params)}"
         request = urllib.request.Request(
             url,
@@ -118,11 +93,6 @@ class NominatimGeocoder:
         return json.loads(payload)
 
     def _score_candidate(self, item: dict, query: str) -> tuple[float, str]:
-        """Оценивает качество одного кандидата по набору признаков.
-
-        Оценка не заменяет ручную проверку, но отсекает заведомо
-        плохие варианты (город вместо дома, чужая область).
-        """
         score = 0.0
         notes: list[str] = []
 
@@ -152,9 +122,7 @@ class NominatimGeocoder:
             score += min(float(importance), 0.25)
             notes.append(f"importance={float(importance):.3f}")
 
-        # Название дома в ответе обычно отсутствует, поэтому совпадение
-        # названия кофейни здесь ожидать не нужно. Проверяем только
-        # наличие узнаваемых частей адреса в display_name.
+        # Nominatim возвращает дом без названия POI — сверяем части адреса.
         display_name = str(item.get("display_name") or "").lower()
         query_tokens = [
             token for token in query.lower().replace("ё", "е").split() if len(token) > 2
@@ -183,7 +151,6 @@ class NominatimGeocoder:
         note: str = "",
         raw: dict | None = None,
     ) -> GeocodeResult:
-        """Собирает GeocodeResult из ответа Nominatim."""
         lat = lon = None
         osm_type = ""
         osm_id = None
@@ -235,23 +202,6 @@ class NominatimGeocoder:
         use_cache: bool = True,
         boundary: dict | None = None,
     ) -> GeocodeResult:
-        """Геокодирует один адрес.
-
-        Порядок работы:
-        1. Проверка кэша (включая неуспешные и неоднозначные исходы).
-        2. Сетевой запрос к Nominatim с паузой 1 сек.
-        3. Оценка качества кандидатов и выбор лучшего.
-        4. Проверка попадания в границы Москвы.
-        5. Сохранение результата в кэш.
-
-        Args:
-            query: Строка адреса для поиска.
-            use_cache: Использовать ли кэш.
-            boundary: Заранее загруженная геометрия границы Москвы.
-
-        Returns:
-            GeocodeResult с заполненным статусом и оценкой качества.
-        """
         query = (query or "").strip()
 
         if not query:
@@ -370,7 +320,6 @@ class NominatimGeocoder:
 
     @staticmethod
     def _coords(item: dict) -> tuple[float | None, float | None]:
-        """Извлекает координаты из кандидата."""
         try:
             return float(item["lat"]), float(item["lon"])
         except (KeyError, TypeError, ValueError):
@@ -378,7 +327,6 @@ class NominatimGeocoder:
 
     @staticmethod
     def _in_nominatim_moscow(item: dict) -> bool:
-        """Проверяет, что сам Nominatim относит адрес к Москве."""
         address = item.get("address") or {}
         for key in ("state", "region", "city", "town", "county", "province"):
             value = str(address.get(key) or "").lower().replace("ё", "е")

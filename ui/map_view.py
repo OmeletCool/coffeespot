@@ -1,15 +1,7 @@
-"""Карта Москвы для приложения: подложка, граница, лимиты движения.
+"""Карта Москвы: подложка OSM, граница из GeoJSON, пин выбранной точки.
 
-Собирает folium.Map без API-ключей: классический рендер OSM сообщества
-FOSSGIS (tile.openstreetmap.de), граница Москвы из локального
-`data/raw/moscow_polygon.geojson` (MultiPolygon, ~10.4 тыс. вершин,
-включая Новую Москву), ограничения панорамирования рамкой Москвы и
-ограничения масштаба.
-
-Пин выбранной точки лежит в отдельной FeatureGroup: её нужно передать
-в st_folium через ``feature_group_to_add``, тогда компонент добавляет
-маркер поверх живой карты, не пересоздавая экземпляр Leaflet (текущий
-центр и зум при этом не сбрасываются).
+Пин живёт в отдельной FeatureGroup: её передают в st_folium через
+feature_group_to_add, чтобы клик не пересоздавал карту и не сбрасывал зум.
 """
 
 from __future__ import annotations
@@ -27,20 +19,15 @@ from source import moscow_bounds
 ROOT = Path(__file__).resolve().parent.parent
 BOUNDARY_PATH = ROOT / "data" / "raw" / "moscow_polygon.geojson"
 
-# Пределы масштаба карты.
 MIN_ZOOM = 9
 MAX_ZOOM = 18
 
-# Запасной центр (Кремль), если файл границы отсутствует.
+# Кремль — центр, если файла границы нет.
 DEFAULT_CENTER = (55.7558, 37.6173)
 
-# Запас вокруг рамки Москвы для max_bounds: не даёт «увезти» карту
-# далеко за пределы города, но оставляет буфер для перетаскивания.
 BOUNDS_MARGIN_DEG = 0.08
 
-# Подложка: классический рендер OSM сообщества FOSSGIS
-# (tile.openstreetmap.de), работает без API-ключа. Явный TileLayer
-# с URL-шаблоном не зависит от реестра провайдеров folium.
+# Tile-сервер OSM-сообщества FOSSGIS, работает без API-ключа.
 TILE_URL = "https://{s}.tile.openstreetmap.de/{z}/{x}/{y}.png"
 TILE_SUBDOMAINS = "abc"
 TILE_ATTRIBUTION = (
@@ -48,8 +35,6 @@ TILE_ATTRIBUTION = (
     "contributors"
 )
 
-# Пин «кнопка с красной шляпкой»: красная круглая шляпка с белой
-# окантовкой и треугольный хвост, острие — в выбранной точке.
 PIN_HTML = """
 <style>
 .leaflet-div-icon.cs-pin { background: transparent; border: none; }
@@ -76,12 +61,6 @@ PIN_HTML = """
 
 @st.cache_data(show_spinner=False)
 def load_boundary() -> dict | None:
-    """Загружает границу Москвы как GeoJSON FeatureCollection (кэш).
-
-    Returns:
-        Разобранный GeoJSON или None, если файл отсутствует или
-        имеет неожиданную структуру (карта тогда работает без границы).
-    """
     if not BOUNDARY_PATH.exists():
         return None
 
@@ -94,7 +73,6 @@ def load_boundary() -> dict | None:
 
 
 def boundary_geometry(boundary: dict | None) -> dict | None:
-    """Возвращает геометрию первого объекта FeatureCollection."""
     if not boundary:
         return None
 
@@ -105,7 +83,6 @@ def boundary_geometry(boundary: dict | None) -> dict | None:
 
 
 def _iter_lonlat(geometry: dict | None) -> Iterator[tuple[float, float]]:
-    """Перебирает пары (долгота, широта) полигона или мультиполигона."""
     if not geometry:
         return
 
@@ -125,7 +102,6 @@ def _iter_lonlat(geometry: dict | None) -> Iterator[tuple[float, float]]:
 
 
 def _bbox(geometry: dict | None) -> tuple[float, float, float, float]:
-    """Рамка геометрии (south, west, north, east) с запасным вариантом."""
     points = list(_iter_lonlat(geometry))
     if not points:
         frame = moscow_bounds.MOSCOW_BBOX
@@ -145,22 +121,12 @@ def build_map(
     boundary: dict | None,
     point: tuple[float, float] | None = None,
 ) -> tuple[folium.Map, folium.FeatureGroup]:
-    """Собирает карту Москвы и группу слоёв с пином выбранной точки.
-
-    Args:
-        boundary: FeatureCollection границы или None (карта без границы).
-        point: (широта, долгота) выбранной точки или None.
-
-    Returns:
-        Карту и FeatureGroup с пином; группу необходимо передать
-        в st_folium параметром ``feature_group_to_add``.
-    """
     south, west, north, east = _bbox(boundary_geometry(boundary))
 
     map_obj = folium.Map(
         location=list(DEFAULT_CENTER),
         zoom_start=10,
-        tiles=None,  # подложка добавляется явным TileLayer ниже
+        tiles=None,  # подложка задаётся явным TileLayer ниже
         min_zoom=MIN_ZOOM,
         max_zoom=MAX_ZOOM,
         min_lat=south - BOUNDS_MARGIN_DEG,
@@ -170,8 +136,7 @@ def build_map(
         max_bounds=True,
         control_scale=True,
     )
-    # Атрибуционная полоска на карте скрыта: кредиты OSM вынесены
-    # в боковую панель приложения.
+    # Кредиты OSM вынесены в сайдбар приложения.
     map_obj.options["attributionControl"] = False
     folium.raster_layers.TileLayer(
         tiles=TILE_URL,
@@ -180,7 +145,6 @@ def build_map(
         max_zoom=MAX_ZOOM,
         name="Подложка",
     ).add_to(map_obj)
-    # Стартовый вид — вся Москва с выделенной границей.
     map_obj.fit_bounds([[south, west], [north, east]])
 
     if boundary:

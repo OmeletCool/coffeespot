@@ -1,15 +1,4 @@
-"""OSM-слой: выгрузка кафе Москвы из PBF, чистка, аудит и карта.
-
-Этап работает с локальным снимком OpenStreetMap
-(data/raw/central-fed-district-latest.osm.pbf): выгружает POI
-amenity=cafe, оставляет объекты внутри полигона Москвы, делит их на
-категории coffee / bakery / unknown и строит отчёты качества.
-
-Файлы:
-    data/processed/cafes_raw.gpkg  — выгрузка после фильтра по полигону
-    data/processed/cafes.gpkg      — очищенные кафе с категориями
-    data/reports/clean_summary.csv, missing_values.csv, summary.csv
-    data/reports/cafes_map.html    — интерактивная карта Folium
+"""OSM-слой: кафе Москвы из PBF — выгрузка, очистка, аудит и карта.
 
 Атрибуция: © OpenStreetMap contributors, ODbL 1.0.
 """
@@ -36,8 +25,6 @@ RAW_GPKG = PROCESSED_DIR / "cafes_raw.gpkg"
 CLEAN_GPKG = PROCESSED_DIR / "cafes.gpkg"
 MAP_HTML = REPORT_DIR / "cafes_map.html"
 
-# Явные «не-кофейные» заведения: если в названии нет кофейных сигналов,
-# такие организации отбрасываются.
 NON_COFFEE_PATTERNS = [
     r"пицц", r"pizza",
     r"шаурм", r"шаверм", r"shaurma",
@@ -63,13 +50,10 @@ BAKERY_PATTERNS = [
     r"пекарн", r"хлеб", r"булочн", r"пончик", r"donut",
     r"кондитер", r"bakery", r"bread", r"пирож",
 ]
-def load_moscow_polygon():
-    """Возвращает полигон Москвы; при отсутствии файла — через osmnx.
 
-    Полигон сохраняется в data/raw/moscow_polygon.geojson: по нему
-    фильтруются и кафе, и инфраструктура (extract_infrastructure),
-    поэтому этап самодостаточен при первом запуске.
-    """
+
+def load_moscow_polygon():
+    """Возвращает полигон Москвы; при отсутствии файла строит через osmnx."""
     if POLYGON_FILE.exists():
         frame = gpd.read_file(POLYGON_FILE)
         if frame.crs is None:
@@ -84,7 +68,6 @@ def load_moscow_polygon():
 
 
 def extract_cafes() -> None:
-    """Выгружает POI amenity=cafe из PBF и фильтрует по полигону."""
     if not PBF_PATH.exists():
         raise FileNotFoundError(f"Не найден PBF-файл: {PBF_PATH}")
 
@@ -135,13 +118,11 @@ def extract_cafes() -> None:
 
 
 def _match_any(series: pd.Series, patterns: list[str]) -> pd.Series:
-    """Проверяет вхождение любого из шаблонов в строки."""
     regex = "|".join(patterns)
     return series.fillna("").str.contains(regex, case=False, regex=True)
 
 
 def clean_cafes() -> None:
-    """Делит выгрузку на категории и сохраняет очищенный слой."""
     print("Загружаем сырые данные...")
     gdf = gpd.read_file(RAW_GPKG)
     print(f"Всего объектов на входе: {len(gdf)}")
@@ -197,8 +178,9 @@ def clean_cafes() -> None:
     }])
     report.to_csv(REPORT_DIR / "clean_summary.csv", index=False, encoding="utf-8-sig")
     print(f"Отчёт: {REPORT_DIR / 'clean_summary.csv'}")
+
+
 def audit_cafes() -> None:
-    """Печатает отчёт о качестве очищенного слоя кафе."""
     print("Загружаем данные...")
     gdf = gpd.read_file(CLEAN_GPKG)
 
@@ -309,7 +291,6 @@ def audit_cafes() -> None:
 
 
 def build_map() -> None:
-    """Строит интерактивную карту очищенных кафе (Folium)."""
     if not CLEAN_GPKG.exists():
         print(f"Файл не найден: {CLEAN_GPKG}")
         return
@@ -371,7 +352,6 @@ STEPS = ("extract", "clean", "audit", "map")
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI: выполняет шаг этапа или все шаги по порядку."""
     parser = argparse.ArgumentParser(description="OSM-слой: кафе Москвы")
     parser.add_argument(
         "--step",

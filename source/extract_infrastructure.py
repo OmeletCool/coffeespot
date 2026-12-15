@@ -1,24 +1,4 @@
-"""Выгрузка инфраструктуры Москвы из OSM PBF.
-
-Извлекаются слои, которые понадобятся для анализа окружения кофеен:
-    stops        — остановки наземного транспорта;
-    metro        — станции метро и входы в метро;
-    offices      — офисы;
-    universities — вузы и колледжи;
-    housing      — жилые здания;
-    shops        — магазины;
-    parks        — парки, сады, площадки.
-
-Все объекты фильтруются по полигону Москвы (data/raw/moscow_polygon.geojson),
-полученному из OSM. Исходный PBF не изменяется.
-
-Запуск:
-    python -m source.extract_infrastructure
-
-Результат:
-    data/processed/infra_<layer>.gpkg   — отдельный файл на слой
-    data/reports/infrastructure_summary.csv|txt
-"""
+"""Выгрузка слоёв инфраструктуры Москвы из OSM PBF в data/processed/infra_*.gpkg."""
 
 from __future__ import annotations
 
@@ -27,7 +7,6 @@ from pathlib import Path
 import geopandas as gpd
 import pandas as pd
 from pyrosm import OSM
-
 
 ROOT = Path(__file__).resolve().parent.parent
 PBF_PATH = ROOT / "data" / "raw" / "central-fed-district-latest.osm.pbf"
@@ -96,14 +75,12 @@ LAYER_COLUMNS = [
 
 
 def _text(value: object) -> str:
-    """Приводит значение тега к строке без NaN."""
     if value is None or pd.isna(value):
         return ""
     return str(value).strip()
 
 
 def load_moscow_polygon():
-    """Загружает полигон Москвы и его рамку."""
     if not POLYGON_FILE.exists():
         raise FileNotFoundError(
             f"Нет полигона Москвы: {POLYGON_FILE}. "
@@ -117,7 +94,6 @@ def load_moscow_polygon():
 
 
 def filter_moscow(frame: gpd.GeoDataFrame | None, polygon) -> gpd.GeoDataFrame:
-    """Оставляет объекты, пересекающие полигон Москвы."""
     if frame is None or frame.empty:
         return gpd.GeoDataFrame(geometry=[], crs="EPSG:4326")
     mask = frame.geometry.notna() & ~frame.geometry.is_empty
@@ -126,20 +102,17 @@ def filter_moscow(frame: gpd.GeoDataFrame | None, polygon) -> gpd.GeoDataFrame:
 
 
 def keep_columns(frame: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
-    """Оставляет только нужные столбцы."""
     columns = [column for column in LAYER_COLUMNS if column in frame.columns]
     return frame[columns].copy()
 
 
 def _column(frame: gpd.GeoDataFrame, name: str) -> pd.Series:
-    """Возвращает строковый столбец тега или пустую серию."""
     if name not in frame.columns:
         return pd.Series([""] * len(frame), index=frame.index)
     return frame[name].map(_text)
 
 
 def split_poi_layers(frame: gpd.GeoDataFrame) -> dict[str, gpd.GeoDataFrame]:
-    """Делит общий POI-набор на слои инфраструктуры."""
     if frame is None or frame.empty:
         return {}
 
@@ -178,7 +151,6 @@ def split_poi_layers(frame: gpd.GeoDataFrame) -> dict[str, gpd.GeoDataFrame]:
 
 
 def extract_pois(polygon, bbox: list[float]) -> dict[str, gpd.GeoDataFrame]:
-    """Извлекает POI-слои из PBF одним проходом."""
     print("Открываем PBF и извлекаем POI...")
     osm = OSM(
         str(PBF_PATH),
@@ -204,7 +176,6 @@ def extract_pois(polygon, bbox: list[float]) -> dict[str, gpd.GeoDataFrame]:
 
 
 def extract_housing(polygon) -> gpd.GeoDataFrame:
-    """Извлекает жилые здания отдельным проходом."""
     print("Извлекаем жилые здания...")
     osm = OSM(
         str(PBF_PATH),
@@ -223,7 +194,6 @@ def extract_housing(polygon) -> gpd.GeoDataFrame:
 
     keep = [column for column in LAYER_COLUMNS if column in buildings.columns]
     return buildings[keep].copy()
-
 
 LAYER_ORDER = [
     "stops",
@@ -247,7 +217,6 @@ LAYER_DEFINITIONS = {
 
 
 def save_layers(layers: dict[str, gpd.GeoDataFrame]) -> list[dict]:
-    """Сохраняет каждый слой в отдельный GeoPackage."""
     records: list[dict] = []
 
     for name in LAYER_ORDER:
@@ -282,7 +251,6 @@ def save_layers(layers: dict[str, gpd.GeoDataFrame]) -> list[dict]:
 
 
 def write_summary(records: list[dict]) -> None:
-    """Сохраняет CSV и текстовый отчёт по слоям инфраструктуры."""
     frame = pd.DataFrame(records)
     frame.to_csv(SUMMARY_CSV, index=False, encoding="utf-8-sig")
 

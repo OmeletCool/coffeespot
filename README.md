@@ -28,6 +28,8 @@ Reviews 2023 и оценка мест по окружающей инфрастр
 coffeespot/
 ├── app.py                       # Streamlit-приложение: карта, выбор точки
 ├── main.py                      # оркестратор этапов
+├── db/
+│   └── schema.sql               # DDL: схемы и таблицы PostgreSQL + PostGIS
 ├── ui/
 │   ├── map_view.py              # карта: граница, лимиты, пин
 │   └── panel.py                 # панель точки и кнопка «Рассчитать»
@@ -40,6 +42,7 @@ coffeespot/
     ├── moscow_bounds.py         # проверка принадлежности Москве
     ├── extract_infrastructure.py# слои инфраструктуры из PBF
     ├── match_osm.py             # сопоставление организаций с OSM
+    ├── load_db.py               # загрузка данных в PostgreSQL + PostGIS
     ├── overpass_history.py      # клиент исторического Overpass
     └── overpass_history_check.py# историческая сверка выборки
 ```
@@ -55,6 +58,7 @@ coffeespot/
 | match | `source.match_osm` | координаты + кафе → `osm_match.csv`, `cafes_with_success.gpkg` |
 | history | `source.overpass_history_check` | выборка → `overpass_history.csv` |
 | infra | `source.extract_infrastructure` | PBF → `infra_*.gpkg` |
+| storage | `source.load_db` | подготовленные данные → PostgreSQL + PostGIS, `db_load_summary.*` |
 
 ## Запуск
 
@@ -73,6 +77,31 @@ python main.py --stage match   # этап выполнится, только е�
 `python main.py --stage all --force`. Этапы `geocode` и `history`
 обращаются к Nominatim и Overpass, соблюдая их лимиты (1 запрос/с и
 пауза 3 с между запросами).
+
+## База данных
+
+PostgreSQL 19 + PostGIS 3.7, база `coffeespot`, расширение `postgis`.
+Схемы: `osm` (кофейни и 7 слоёв инфраструктуры), `yandex` (организации
+и сырые отзывы), `geocoding` (кэш и итоговые координаты), `analysis`
+(сопоставление и метрики кофеен), `meta` (журнал загрузок). Геометрии
+хранятся в EPSG:4326, метрические расчёты — через
+`ST_Transform(geom, 32637)`, чтобы не смешивать градусы и метры.
+DDL — `db/schema.sql`.
+
+DSN задаётся переменной окружения `COFFEESPOT_DSN`
+(например, `postgresql://postgres:ПАРОЛЬ@localhost:5432/coffeespot`):
+
+```
+pip install psycopg[binary]==3.3.10 SQLAlchemy==2.1.10 GeoAlchemy2==0.21.0
+python -m source.load_db --recreate    # пересоздать схемы и залить данные
+python main.py --stage storage --force # загрузка через оркестратор
+```
+
+Загрузка выполняется одной транзакцией и завершается отчётом
+`data/reports/db_load_summary.csv|txt`: сверка числа строк с источником,
+SRID 4326 и наличие GiST-индексов. Флаг `--recreate` удаляет схемы
+проекта (`osm`, `yandex`, `geocoding`, `analysis`, `meta`) и создаёт их
+заново; без флага данные таблиц заменяются (`TRUNCATE` + загрузка).
 
 ## Интерфейс
 

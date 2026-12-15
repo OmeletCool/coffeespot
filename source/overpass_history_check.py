@@ -1,22 +1,6 @@
 """Историческая сверка пилотной выборки кофеен через Overpass API.
 
-Скрипт берёт результаты пилота геокодирования, и для каждой организации
-запрашивает состояние OSM на историческую дату (2023-07-31) в радиусе
-120 метров. Это позволяет понять, существовало ли заведение в OSM
-на момент, к которому относятся отзывы Яндекса.
-
-Для организаций без координат (not_found при геокодировании) отдельно
-выполняется попытка геокодирования по адресу, чтобы отличить
-«адрес невозможно определить» от «заведение отсутствовало».
-Отсутствие координат НЕ трактуется как закрытие кофейни.
-
-Запуск:
-    python -m source.overpass_history_check
-
-Результаты:
-    data/reports/overpass_history.csv
-    data/reports/overpass_history.txt
-"""
+Отчёт: data/reports/overpass_history.csv|txt."""
 
 from __future__ import annotations
 
@@ -24,6 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from .geocode import ensure_integer_osm_id
 from .geocode_cache import GeocodeCache
 from .nominatim_geocoder import NominatimGeocoder
 from .overpass_history import (
@@ -41,7 +26,6 @@ from .overpass_history import (
     evaluate_candidate,
 )
 
-
 ROOT = Path(__file__).resolve().parent.parent
 PILOT_CSV = ROOT / "data" / "reports" / "geocode_pilot.csv"
 REPORT_CSV = ROOT / "data" / "reports" / "overpass_history.csv"
@@ -49,22 +33,12 @@ REPORT_TXT = ROOT / "data" / "reports" / "overpass_history.txt"
 
 
 def load_pilot() -> pd.DataFrame:
-    """Читает результаты пилота геокодирования."""
     frame = pd.read_csv(PILOT_CSV, encoding="utf-8-sig")
     return frame
 
 
 def resolve_position(row: pd.Series, geocoder: NominatimGeocoder) -> tuple[float | None, float | None, str]:
-    """Определяет координаты организации.
-
-    Если геокодирование пилота не дало координат, делается одна
-    дополнительная попытка по адресу (результат берётся из кэша,
-    если он там есть). Это нужно, чтобы отличить отсутствие адреса
-    от отсутствия заведения в OSM.
-
-    Returns:
-        Кортеж (широта, долгота, источник координат).
-    """
+    """Возвращает координаты (из пилота или кэша) и их источник."""
     lat = row.get("lat")
     lon = row.get("lon")
 
@@ -83,7 +57,6 @@ def resolve_position(row: pd.Series, geocoder: NominatimGeocoder) -> tuple[float
 
 
 def run_check() -> list[dict]:
-    """Выполняет историческую сверку и возвращает строки отчёта."""
     frame = load_pilot()
 
     print("ИСТОРИЧЕСКАЯ СВЕРКА ЧЕРЕЗ OVERPASS API")
@@ -189,7 +162,6 @@ def run_check() -> list[dict]:
 
     return rows
 
-
 VERDICT_LABELS = {
     VERDICT_CONFIRMED: "подтверждённое историческое совпадение",
     VERDICT_AMBIGUOUS: "неоднозначное совпадение",
@@ -200,8 +172,7 @@ VERDICT_LABELS = {
 
 
 def write_reports(rows: list[dict]) -> dict[str, int]:
-    """Сохраняет CSV и текстовый отчёт, возвращает статистику по вердиктам."""
-    frame = pd.DataFrame(rows)
+    frame = ensure_integer_osm_id(pd.DataFrame(rows))
     frame.to_csv(REPORT_CSV, index=False, encoding="utf-8-sig")
 
     counts = frame["verdict"].value_counts().to_dict()

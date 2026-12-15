@@ -1,23 +1,6 @@
-"""Историческая сверка кофеен через Overpass API (Attic Data).
+"""Исторические запросы к Overpass API (Attic Data) и оценка совпадений.
 
-Задача: проверить, существовали ли кофейни, найденные в отзывах
-Яндекса за 2023 год, в OpenStreetMap на историческую дату.
-Это позволяет отличить реальное закрытие заведения от расхождения
-двух снимков данных, снятых в разное время.
-
-Проверено экспериментально: сервер overpass-api.de поддерживает
-атрибут [date:"..."], то есть отдаёт состояние базы OSM на дату.
-
-Ограничения:
-- возвращаются только объекты, существующие в БД на запрошенную дату,
-  удалённые безвозвратно объекты восстановлению не подлежат;
-- публичный сервер строго ограничивает нагрузку, поэтому запросы
-  идут последовательно с паузой и обязательным User-Agent;
-- массажная выгрузка не выполняется: только точечные запросы
-  по небольшим ограничивающим рамкам.
-
-Атрибуция: © OpenStreetMap contributors, ODbL 1.0.
-"""
+Радиус поиска — 120 м, пауза между запросами — 3 с."""
 
 from __future__ import annotations
 
@@ -28,7 +11,6 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-
 
 OVERPASS_ENDPOINT = "https://overpass-api.de/api/interpreter"
 
@@ -74,7 +56,6 @@ ALL_VERDICTS = (
 
 
 def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    """Расстояние между двумя точками в метрах."""
     radius = 6371000.0
     phi1 = math.radians(lat1)
     phi2 = math.radians(lat2)
@@ -88,7 +69,6 @@ def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 
 
 def _normalize(text: str) -> str:
-    """Приводит название к сравнимому виду."""
     lowered = str(text or "").lower().replace("ё", "е")
     lowered = re.sub(r"[«»\"'`]", " ", lowered)
     lowered = re.sub(r"[^а-яa-z0-9\s]", " ", lowered)
@@ -96,11 +76,7 @@ def _normalize(text: str) -> str:
 
 
 def name_similarity(left: str, right: str) -> tuple[float, str]:
-    """Сравнивает названия организации и объекта OSM.
-
-    Returns:
-        Кортеж (оценка 0.0–1.0, пояснение).
-    """
+    """Сходство названий 0..1 по общим значимым словам."""
     left_norm = _normalize(left)
     right_norm = _normalize(right)
 
@@ -130,14 +106,7 @@ def name_similarity(left: str, right: str) -> tuple[float, str]:
 
 
 class HistoricalOverpass:
-    """Точечные исторические запросы к Overpass API.
-
-    Args:
-        endpoint: URL экземпляра Overpass.
-        date: Историческая дата в формате ISO 8601.
-        interval: Пауза между запросами, сек.
-        timeout: Серверный таймаут запроса, сек.
-    """
+    """Точечные исторические запросы к Overpass API."""
 
     def __init__(
         self,
@@ -159,7 +128,6 @@ class HistoricalOverpass:
         return OSM_ATTRIBUTION
 
     def _throttle(self) -> None:
-        """Соблюдает паузу между запросами."""
         if self._last_request_at is None:
             return
         remaining = self.interval - (time.monotonic() - self._last_request_at)
@@ -167,7 +135,6 @@ class HistoricalOverpass:
             time.sleep(remaining)
 
     def _call(self, body: str, retries: int = 2) -> tuple[bool, list | str]:
-        """Выполняет запрос с повторами при перегрузке сервера."""
         data = urllib.parse.urlencode({"data": body}).encode("utf-8")
         request = urllib.request.Request(
             self.endpoint,
@@ -216,7 +183,6 @@ class HistoricalOverpass:
         lon: float,
         radius_m: float = SEARCH_RADIUS_M,
     ) -> tuple[bool, list | str]:
-        """Возвращает заведения OSM на историческую дату рядом с точкой."""
         d_lat = radius_m / 111320.0
         d_lon = radius_m / (111320.0 * max(math.cos(math.radians(lat)), 0.1))
 
@@ -246,12 +212,7 @@ def evaluate_candidate(
     lon: float,
     element: dict,
 ) -> dict:
-    """Оценивает один объект OSM как кандидата на совпадение.
-
-    Пространственное соседство само по себе НЕ считается доказательством:
-    итоговый вердикт требует совпадения названия либо совпадения
-    категории при очень близком расположении.
-    """
+    """Оценивает объект OSM как кандидата на совпадение."""
     tags = element.get("tags", {}) or {}
     osm_name = str(tags.get("name") or tags.get("name:ru") or "")
 
@@ -288,17 +249,7 @@ def evaluate_candidate(
 
 
 def decide_verdict(org_name: str, candidates: list[dict]) -> tuple[str, str, dict | None]:
-    """Выносит вердикт по списку кандидатов.
-
-    Правила:
-    - confirmed: название совпадает (>= 0.85) и объект ближе 80 м;
-    - ambiguous: название частично совпадает (>= 0.4) либо категория
-      совпадает при расстоянии < 40 м, но название не подтверждено;
-    - not_in_history: заведений рядом на историческую дату нет.
-
-    Returns:
-        Кортеж (вердикт, пояснение, лучший кандидат).
-    """
+    """Возвращает (вердикт, пояснение, лучший кандидат)."""
     if not candidates:
         return VERDICT_NOT_IN_HISTORY, "заведений рядом на дату нет", None
 

@@ -1,15 +1,6 @@
-"""Метрики популярности кофеен по Yandex Geo Reviews Dataset 2023.
+"""Yandex Geo Reviews 2023: отбор Москвы и кофеен, метрики популярности.
 
-Источник: Yandex Geo Reviews Dataset 2023, лицензия MIT,
-https://github.com/yandex/geo-reviews-dataset-2023; файл
-data/raw/geo-reviews-2023.parquet (зеркало Hugging Face
-d0rj/geo-reviews-dataset-2023, схема полей совпадает с официальной).
-
-Модуль содержит отбор Москвы и кофеен по адресам и рубрикам, отчёты
-разведки датасета и расчёт показателей популярности организаций.
-Показатели — прокси пользовательского внимания и удовлетворённости,
-а НЕ прибыль и не выручка организации.
-"""
+Показатели — прокси внимания и удовлетворённости, не прибыль."""
 
 from __future__ import annotations
 
@@ -20,13 +11,11 @@ from typing import Protocol, runtime_checkable
 
 import pandas as pd
 
-
 ROOT = Path(__file__).resolve().parent.parent
 INPUT_FILE = ROOT / "data" / "raw" / "geo-reviews-2023.parquet"
 REPORT_DIR = ROOT / "data" / "reports"
 
-# Уровни надёжности сопоставления организации с объектом OSM.
-# Автоматическому анализу по умолчанию подлежат только exact и high.
+# Уровни надёжности; в анализ идут только exact и high.
 MATCH_EXACT = "exact"
 MATCH_HIGH = "high"
 MATCH_MEDIUM = "medium"
@@ -45,23 +34,7 @@ ALL_MATCH_LEVELS = (
 
 @dataclass(frozen=True)
 class SuccessMetrics:
-    """Показатели популярности одной организации.
-
-    Attributes:
-        org_key: Нормализованный ключ организации внутри источника.
-        name: Название организации.
-        address: Адрес в исходном виде.
-        review_count: Количество отзывов.
-        mean_rating: Средняя оценка по отзывам (прокси рейтинга).
-        median_rating: Медиана оценок.
-        min_rating: Минимальная оценка.
-        max_rating: Максимальная оценка.
-        share_ge4: Доля оценок 4 и выше.
-        share_le2: Доля оценок 2 и ниже.
-        rating_hist: Распределение оценок {оценка: количество}.
-        source_id: Идентификатор источника данных.
-        source_license: Лицензия источника.
-    """
+    """Показатели популярности одной организации."""
 
     org_key: str
     name: str
@@ -78,44 +51,29 @@ class SuccessMetrics:
     source_license: str = ""
 
     def is_trustworthy(self, min_reviews: int = 3) -> bool:
-        """Достаточно ли отзывов для содержательной оценки.
-
-        Организация с одним отзывом даёт средний рейтинг, который
-        почти не несёт информации о популярности.
-        """
         return self.review_count >= min_reviews
 
 
 @runtime_checkable
 class SuccessDataSource(Protocol):
-    """Интерфейс источника метрики популярности.
-
-    Реализации обязаны:
-    - не изменять исходные данные;
-    - сохранять сведения об источнике и лицензии;
-    - возвращать показатели как прокси, не как прибыль.
-    """
+    """Интерфейс источника метрики популярности."""
 
     @property
     def source_id(self) -> str:
-        """Короткий идентификатор источника, например 'yandex_reviews_2023'."""
         ...
 
     @property
     def source_license(self) -> str:
-        """Лицензия источника, например 'MIT'."""
         ...
 
     def load(self) -> list[SuccessMetrics]:
-        """Возвращает показатели по всем организациям источника."""
         ...
 
     def describe(self) -> dict[str, str]:
-        """Возвращает сведения об источнике и атрибуции."""
         ...
-# Маркеры Москвы и Московской области.
-# Область проверяется первой: адрес вида «Московская область, Химки»
-# не должен попадать в выборку по слову «Москва».
+
+
+# Область проверяется раньше Москвы: «Московская область, Химки» — не Москва.
 REGION_PATTERN = re.compile(
     r"московск\w*\s+обл|московская\s+обл|обл\.?\s*московск",
     re.IGNORECASE,
@@ -126,9 +84,7 @@ MOSCOW_CITY_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
-# «Кофе с собой» есть у супермаркетов, пиццерий и АЗС, поэтому как
-# единственный сигнал оно не годится. Основные сигналы — «Кофейня»,
-# «Кофетерий», «Кофе и чай». «Кофе с собой» учитывается отдельно.
+# «Кофе с собой» встречается и у супермаркетов, поэтому как основной сигнал не годится.
 COFFEE_STRONG_PATTERN = re.compile(
     r"кофейн|кофетерий|кофе\s+и\s+чай|coffee",
     re.IGNORECASE,
@@ -139,7 +95,7 @@ COFFEE_WEAK_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
-# Рубрики, при которых «Кофе с собой» не делает организацию кофейней.
+# Рубрики-исключения для «Кофе с собой».
 NON_COFFEE_ANCHOR_PATTERN = re.compile(
     r"супермаркет|магазин продуктов|пиццерия|азс|автозаправ|"
     r"ресторан|бар,?\s*паб|столовая|доставка еды",
@@ -158,7 +114,6 @@ CAFE_RUBRIC_PATTERN = re.compile(
 
 
 def _read_dataset(path: Path) -> pd.DataFrame:
-    """Читает Parquet через pyarrow, не изменяя исходный файл."""
     if not path.exists():
         raise FileNotFoundError(f"Файл датасета не найден: {path}")
 
@@ -171,7 +126,6 @@ def _read_dataset(path: Path) -> pd.DataFrame:
 
 
 def _describe_structure(df: pd.DataFrame) -> pd.DataFrame:
-    """Описывает поля: тип, пропуски, число уникальных значений."""
     return pd.DataFrame({
         "column": df.columns,
         "dtype": [str(df[c].dtype) for c in df.columns],
@@ -184,7 +138,6 @@ def _describe_structure(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def _split_rubrics(value: object) -> list[str]:
-    """Делит строку рубрик на список по первому найденному разделителю."""
     if not isinstance(value, str) or not value:
         return []
     for sep in (";", ",", "|"):
@@ -194,18 +147,13 @@ def _split_rubrics(value: object) -> list[str]:
 
 
 def _normalize_address(address: object) -> str:
-    """Нормализует адрес для поиска города."""
     if not isinstance(address, str):
         return ""
     return " ".join(address.lower().replace("ё", "е").split())
 
 
 def _is_moscow(series: pd.Series) -> pd.Series:
-    """Определяет московские записи по адресу.
-
-    Строки с маркером Московской области исключаются, даже если в них
-    встречается слово «Москва».
-    """
+    """Определяет Москву по адресу, исключая Московскую область."""
     normalized = series.map(_normalize_address)
     has_region = normalized.str.contains(REGION_PATTERN, regex=True)
     has_city = normalized.str.contains(MOSCOW_CITY_PATTERN, regex=True)
@@ -213,12 +161,7 @@ def _is_moscow(series: pd.Series) -> pd.Series:
 
 
 def _rubric_group(rubrics_value: object) -> str:
-    """Относит организацию к группе по рубрикам.
-
-    «Кофейня» и «Кофетерий» дают группу coffee всегда.
-    «Кофе с собой» считается сигналом только если среди рубрик нет
-    явно «не-кофейных» якорей (супермаркет, пиццерия, АЗС и т.п.).
-    """
+    """Группа рубрик: coffee / bakery / cafe / other."""
     if not isinstance(rubrics_value, str) or not rubrics_value:
         return "no_rubrics"
 
@@ -235,8 +178,9 @@ def _rubric_group(rubrics_value: object) -> str:
     if CAFE_RUBRIC_PATTERN.search(rubrics_value):
         return "cafe"
     return "other"
+
+
 def _report_structure(df: pd.DataFrame) -> pd.DataFrame:
-    """Печатает и сохраняет описание структуры датасета."""
     print("\n" + "=" * 60)
     print("1. СТРУКТУРА ДАТАСЕТА")
     print("=" * 60)
@@ -254,7 +198,6 @@ def _report_structure(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def _report_examples(df: pd.DataFrame, limit: int = 5) -> None:
-    """Печатает примеры записей с обрезкой длинных текстов."""
     print("\n" + "=" * 60)
     print("2. ПРИМЕРЫ ЗАПИСЕЙ")
     print("=" * 60)
@@ -269,7 +212,6 @@ def _report_examples(df: pd.DataFrame, limit: int = 5) -> None:
 
 
 def _report_rating(df: pd.DataFrame) -> None:
-    """Печатает распределение и диапазон оценок."""
     print("\n" + "=" * 60)
     print("3. ДИАПАЗОН РЕЙТИНГА")
     print("=" * 60)
@@ -302,7 +244,6 @@ def _report_rating(df: pd.DataFrame) -> None:
 
 
 def _report_rubrics(df: pd.DataFrame, sample_size: int = 50000) -> None:
-    """Определяет разделитель рубрик и печатает частотность."""
     print("\n" + "=" * 60)
     print("4. РАЗБОР ПОЛЯ rubrics")
     print("=" * 60)
@@ -333,8 +274,9 @@ def _report_rubrics(df: pd.DataFrame, sample_size: int = 50000) -> None:
         index=False,
         encoding="utf-8-sig",
     )
+
+
 def _select_moscow(df: pd.DataFrame) -> pd.DataFrame | None:
-    """Отбирает московские записи и печатает диагностику."""
     print("\n" + "=" * 60)
     print("5. ОТБОР МОСКВЫ")
     print("=" * 60)
@@ -368,7 +310,6 @@ def _select_moscow(df: pd.DataFrame) -> pd.DataFrame | None:
 
 
 def _analyze_coffee(moscow: pd.DataFrame) -> dict:
-    """Группирует отзывы по организациям и считает показатели."""
     print("\n" + "=" * 60)
     print("6. КОФЕЙНИ МОСКВЫ")
     print("=" * 60)
@@ -442,20 +383,12 @@ def _analyze_coffee(moscow: pd.DataFrame) -> dict:
         "mean_reviews_per_org": round(len(coffee) / len(reviews_per_org), 2),
     }
 
-
 SOURCE_ID = "yandex_reviews_2023"
 SOURCE_LICENSE = "MIT"
 
 
 class YandexReviewsSuccessSource:
-    """Показатели популярности по отзывам Yandex Geo Reviews 2023.
-
-    Args:
-        path: Путь к локальному Parquet-файлу датасета.
-        min_reviews: Минимальное число отзывов, при котором организация
-            считается пригодной для содержательной оценки.
-        moscow_only: Ограничивать выборку организациями Москвы.
-    """
+    """Показатели популярности по отзывам Yandex Geo Reviews 2023."""
 
     def __init__(
         self,
@@ -492,21 +425,13 @@ class YandexReviewsSuccessSource:
         }
 
     def _read(self) -> pd.DataFrame:
-        """Читает датасет один раз, исходный файл не изменяется."""
         if self._reviews is None:
             if not self.path.exists():
                 raise FileNotFoundError(f"Файл датасета не найден: {self.path}")
             self._reviews = pd.read_parquet(self.path, engine="pyarrow")
         return self._reviews
     def load(self, org_keys: set[str] | None = None) -> list[SuccessMetrics]:
-        """Возвращает показатели по организациям.
-
-        Args:
-            org_keys: Если задан, ограничивает выборку этими ключами.
-
-        Returns:
-            Список SuccessMetrics с рассчитанными показателями.
-        """
+        """Возвращает показатели по организациям."""
         reviews = self._read()
 
         if self.moscow_only:
@@ -565,7 +490,6 @@ class YandexReviewsSuccessSource:
 
 
 def main() -> int:
-    """Разведка датасета и отбор московских кофеен с отчётами."""
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
 
     df = _read_dataset(INPUT_FILE)

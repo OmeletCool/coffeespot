@@ -1,20 +1,6 @@
-"""Геокодирование адресов кофеен: пилотный прогон и повторный проход.
+"""Геокодирование адресов кофеен через Nominatim: первый и повторный проход.
 
-Первый проход геокодирует выборку организаций через Nominatim
-(не более 1 запроса в секунду, кэш возобновляемый). Второй проход
-повторяет запросы для адресов со статусом not_found, предварительно
-убирая служебные части строения/корпуса, и собирает итоговый файл
-координат для сопоставления с OSM.
-
-Файлы:
-    data/processed/geocoding.sqlite     — кэш запросов (SQLite)
-    data/reports/geocode_pilot.csv|txt  — результаты пилотного прогона
-    data/reports/geocode_full.csv       — полный прогон (--out)
-    data/reports/geocode_retry.csv|txt  — результаты повторного прохода
-    data/reports/geocode_resolved.csv   — итоговые координаты
-
-Атрибуция: данные OpenStreetMap, © OpenStreetMap contributors, ODbL 1.0.
-"""
+Кэш — data/processed/geocoding.sqlite; итог — geocode_resolved.csv."""
 
 from __future__ import annotations
 
@@ -41,7 +27,6 @@ from .nominatim_geocoder import (
     NominatimGeocoder,
 )
 
-
 ROOT = Path(__file__).resolve().parent.parent
 ORG_FILE = ROOT / "data" / "reports" / "yandex_coffee_moscow_orgs.csv"
 DEFAULT_REPORT_PREFIX = ROOT / "data" / "reports" / "geocode_pilot"
@@ -65,16 +50,10 @@ TRAILING_BUILDING_PATTERN = re.compile(
     r"|(?<=\d)\s*с\d+[а-я]?)\s*$",
     re.IGNORECASE,
 )
+
+
 def resolve_report_paths(prefix: str | None) -> tuple[Path, Path]:
-    """Возвращает пути CSV и TXT отчётов по базовому имени.
-
-    Args:
-        prefix: Базовое имя без расширения (абсолютное или относительно
-            корня проекта). Если не задано, используется пилотный отчёт.
-
-    Returns:
-        Кортеж (путь_csv, путь_txt). Каталог создаётся при необходимости.
-    """
+    """Возвращает пути (csv, txt) отчёта по базовому имени."""
     if not prefix:
         return (
             DEFAULT_REPORT_PREFIX.with_suffix(".csv"),
@@ -92,33 +71,14 @@ def resolve_report_paths(prefix: str | None) -> tuple[Path, Path]:
 
 
 def load_sample(limit: int, offset: int = 0) -> pd.DataFrame:
-    """Читает организации и формирует выборку для геокодирования.
-
-    Выборка не случайна: она берёт организации с наибольшим числом
-    отзывов, потому что для них метрика популярности наиболее
-    содержательна, а проверка адреса — наиболее важна.
-
-    Args:
-        limit: Сколько организаций обработать.
-        offset: Сколько организаций пропустить в начале сортировки.
-    """
+    """Читает организации и формирует выборку для геокодирования."""
     orgs = pd.read_csv(ORG_FILE, encoding="utf-8-sig")
     orgs = orgs.sort_values("review_count", ascending=False)
     return orgs.iloc[offset:offset + limit].reset_index(drop=True)
 
 
 def build_query(row: pd.Series) -> tuple[str, str]:
-    """Формирует поисковый запрос и пояснение.
-
-    Nominatim ищет адреса, а не организации. Если поставить название
-    кофейни в начало строки, поиск почти всегда возвращает пустой
-    результат: POI с таким названием в OSM обычно не обозначен.
-    Поэтому запрос строится ТОЛЬКО по адресу, а название сохраняется
-    отдельно и используется для верификации результата.
-
-    Returns:
-        Кортеж (запрос, причина пропуска или пустая строка).
-    """
+    """Строит запрос по адресу; название в запрос не включаем."""
     address = str(row.get("address") or "").strip()
 
     if not address or address.lower() == "nan":
@@ -128,16 +88,11 @@ def build_query(row: pd.Series) -> tuple[str, str]:
 
 
 def _normalize(text: str) -> str:
-    """Приводит текст к нижнему регистру без ё."""
     return str(text or "").lower().replace("ё", "е")
 
 
 def name_matches(name: str, display_name: str) -> tuple[bool, str]:
-    """Проверяет, встречается ли название организации в ответе геокодера.
-
-    Nominatim для адресных объектов возвращает поле name пустым,
-    поэтому совпадение названия — приятный бонус, а не критерий.
-    """
+    """Проверяет совпадение значимых слов названия с ответом."""
     clean_name = _normalize(name).strip()
     if not clean_name or clean_name == "nan":
         return False, "название отсутствует"
@@ -159,8 +114,9 @@ def name_matches(name: str, display_name: str) -> tuple[bool, str]:
         return True, f"частичное совпадение названия ({ratio:.0%})"
 
     return False, f"название не подтверждено ({ratio:.0%})"
+
+
 def run_pilot(limit: int, offset: int = 0) -> list[dict]:
-    """Выполняет геокодирование выборки и возвращает строки отчёта."""
     sample = load_sample(limit, offset)
     boundary = load_boundary()
 
@@ -250,13 +206,25 @@ def run_pilot(limit: int, offset: int = 0) -> list[dict]:
     print(f"Статусы в кэше: {stats}")
 
     return rows
+
+
+def ensure_integer_osm_id(frame: pd.DataFrame) -> pd.DataFrame:
+    """Приводит osm_id к nullable Int64 для записи без «.0»."""
+    if "osm_id" not in frame.columns:
+        return frame
+    result = frame.copy()
+    result["osm_id"] = pd.to_numeric(
+        result["osm_id"], errors="coerce"
+    ).astype("Int64")
+    return result
+
+
 def write_reports(
     rows: list[dict],
     report_csv: Path,
     report_txt: Path,
 ) -> dict[str, int]:
-    """Сохраняет CSV и текстовый отчёт, возвращает статистику по статусам."""
-    frame = pd.DataFrame(rows)
+    frame = ensure_integer_osm_id(pd.DataFrame(rows))
     frame.to_csv(report_csv, index=False, encoding="utf-8-sig")
 
     stats = frame["status"].value_counts().to_dict()
@@ -323,23 +291,16 @@ def write_reports(
 
     report_txt.write_text("\n".join(lines), encoding="utf-8")
     return {str(k): int(v) for k, v in stats.items()}
+
+
 def _text(value: object) -> str:
-    """Приводит значение поля к строке без NaN."""
     if value is None or pd.isna(value):
         return ""
     return str(value).strip()
 
 
 def simplify_address(address: object) -> str:
-    """Убирает из адреса служебные части строения/корпуса.
-
-    Примеры:
-        «Москва, Лубянский проезд, 7, стр. 1» → «Москва, Лубянский проезд, 7»
-        «Москва, Ленинградский проспект, 37А, корп. 14, стр. 6» →
-        «Москва, Ленинградский проспект, 37А»
-        «Москва, улица Большая Дмитровка, 7/5с6» →
-        «Москва, улица Большая Дмитровка, 7/5»
-    """
+    """Убирает из адреса стр./корп./вл/сN."""
     source = _text(address)
     if not source:
         return ""
@@ -360,14 +321,13 @@ def simplify_address(address: object) -> str:
 
 
 def org_key(name: object, address: object) -> str:
-    """Нормализованный ключ организации, как в yandex_success.py."""
+    """Ключ организации — как в yandex_success.py."""
     normalized_name = _text(name).lower().replace("ё", "е")
     normalized_address = _text(address).lower().replace("ё", "е")
     return f"{normalized_name} | {normalized_address}"
 
 
 def load_full_report() -> pd.DataFrame:
-    """Читает отчёт полного геокодирования."""
     if not FULL_CSV.exists():
         raise FileNotFoundError(
             f"Нет отчёта полного геокодирования: {FULL_CSV}. "
@@ -375,12 +335,10 @@ def load_full_report() -> pd.DataFrame:
             "--out data/reports/geocode_full"
         )
     return pd.read_csv(FULL_CSV, encoding="utf-8-sig")
-def run_retry(frame: pd.DataFrame) -> tuple[list[dict], dict[int, dict]]:
-    """Повторно геокодирует адреса со статусом not_found.
 
-    Returns:
-        Кортеж (строки отчёта, результаты по индексам исходной таблицы).
-    """
+
+def run_retry(frame: pd.DataFrame) -> tuple[list[dict], dict[int, dict]]:
+    """Повторно геокодирует адреса со статусом not_found."""
     retried = frame[frame["status"] == STATUS_NOT_FOUND]
 
     print("ПОВТОРНЫЙ ПРОХОД ГЕОКОДИРОВАНИЯ")
@@ -440,7 +398,6 @@ def run_retry(frame: pd.DataFrame) -> tuple[list[dict], dict[int, dict]]:
 
 
 def _empty_result(record: dict, query: str) -> dict:
-    """Формирует словарь результата для пропущенного адреса."""
     return {
         "query": query,
         "status": record.get("status", STATUS_SKIPPED),
@@ -456,7 +413,6 @@ def _empty_result(record: dict, query: str) -> dict:
 
 
 def _retry_row(row: pd.Series, query: str, result: object) -> dict:
-    """Собирает строку отчёта повторного прохода."""
     data = result if isinstance(result, dict) else getattr(result, "__dict__", {})
     return {
         "name": row.get("name"),
@@ -477,18 +433,13 @@ def _retry_row(row: pd.Series, query: str, result: object) -> dict:
 
 
 def _coords(lat: object, lon: object) -> tuple[float | None, float | None]:
-    """Возвращает координаты, если оба значения заданы."""
     if lat is None or lon is None or pd.isna(lat) or pd.isna(lon):
         return None, None
     return float(lat), float(lon)
-def build_resolved(frame: pd.DataFrame, results: dict[int, dict]) -> pd.DataFrame:
-    """Объединяет первый и повторный проход в итоговые координаты.
 
-    Координаты первого прохода используются только для статусов ok и
-    ambiguous. Координаты со статусом out_of_bounds не принимаются:
-    это точка вне Москвы. Приоритет у первого прохода; повторный
-    проход применяется, когда первого результата нет.
-    """
+
+def build_resolved(frame: pd.DataFrame, results: dict[int, dict]) -> pd.DataFrame:
+    """Объединяет первый и повторный проход; приоритет у первого."""
     rows: list[dict] = []
 
     for index, row in frame.iterrows():
@@ -553,13 +504,14 @@ def build_resolved(frame: pd.DataFrame, results: dict[int, dict]) -> pd.DataFram
             "candidates_count": candidates_count,
         })
 
-    return pd.DataFrame(rows)
+    return ensure_integer_osm_id(pd.DataFrame(rows))
+
+
 def write_text_report(
     retry_rows: list[dict],
     resolved: pd.DataFrame,
     stats: dict[str, int],
 ) -> None:
-    """Сохраняет текстовый отчёт повторного прохода."""
     retry_frame = pd.DataFrame(retry_rows)
     total = len(resolved)
     with_coords = int(resolved["lat"].notna().sum())
@@ -623,8 +575,9 @@ def write_text_report(
         lines.append("")
 
     RETRY_TXT.write_text("\n".join(lines), encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
-    """CLI: первый проход, при необходимости — повторный и resolved."""
     parser = argparse.ArgumentParser(description="Геокодирование кофеен Москвы")
     parser.add_argument(
         "--limit",
@@ -680,13 +633,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     retry_rows, results = run_retry(frame)
+    retry_frame = ensure_integer_osm_id(pd.DataFrame(retry_rows))
     retry_stats = (
-        pd.DataFrame(retry_rows)["status"].value_counts().to_dict()
+        retry_frame["status"].value_counts().to_dict()
         if retry_rows
         else {}
     )
 
-    pd.DataFrame(retry_rows).to_csv(RETRY_CSV, index=False, encoding="utf-8-sig")
+    retry_frame.to_csv(RETRY_CSV, index=False, encoding="utf-8-sig")
     resolved = build_resolved(frame, results)
     resolved.to_csv(RESOLVED_CSV, index=False, encoding="utf-8-sig")
     write_text_report(

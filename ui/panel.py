@@ -1,10 +1,4 @@
-"""Нижняя панель приложения: точка, кнопка «Рассчитать», результат.
-
-Кнопка пока завершается заглушкой: оценка 0–100 появится после
-подключения модели (Этап 4). Факт нажатия хранится в
-``st.session_state["calc_requested"]`` и сбрасывается при выборе
-новой точки (это делает app.py).
-"""
+"""Нижняя панель под картой: выбранная точка, кнопка «Рассчитать», результат."""
 
 from __future__ import annotations
 
@@ -15,12 +9,6 @@ def render(
     point: tuple[float, float] | None,
     rejected_point: tuple[float, float] | None,
 ) -> None:
-    """Отрисовывает панель под картой.
-
-    Args:
-        point: Принятая точка (широта, долгота) или None.
-        rejected_point: Последний клик вне границ Москвы или None.
-    """
     col_point, col_action, col_result = st.columns([1.1, 0.8, 1.7], gap="large")
 
     with col_point:

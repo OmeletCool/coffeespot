@@ -1,9 +1,4 @@
-"""Приложение coffeespot: выбор точки на карте Москвы.
-
-Фундамент интерфейса (Этап 4): интерактивная карта Москвы с выделенной
-границей, ограничениями панорамирования и масштаба, выбор одной точки
-кликом (пин с красной «шляпкой») и кнопка «Рассчитать» — пока заглушка,
-модель оценки 0–100 появится на следующем шаге.
+"""Приложение coffeespot: карта Москвы, выбор точки, кнопка «Рассчитать».
 
 Запуск из корня coffeespot:
     .venv\\Scripts\\python.exe -m streamlit run app.py
@@ -22,14 +17,12 @@ MAP_HEIGHT = 640
 
 
 def _init_state() -> None:
-    """Инициализирует состояние приложения при первом запуске."""
     st.session_state.setdefault("selected_point", None)
     st.session_state.setdefault("rejected_point", None)
     st.session_state.setdefault("calc_requested", False)
 
 
 def _sidebar() -> None:
-    """Справка по работе с приложением и атрибуция подложки."""
     with st.sidebar:
         st.header("О проекте")
         st.markdown(
@@ -56,11 +49,6 @@ def _sidebar() -> None:
 
 
 def _handle_click(boundary: dict | None, response: dict | None) -> None:
-    """Переносит пин на кликнутую точку, если она в границах Москвы.
-
-    Клик вне границ отклоняется с предупреждением: выбранная точка
-    и пин не меняются.
-    """
     clicked = (response or {}).get("last_clicked") or {}
     if "lat" not in clicked or "lng" not in clicked:
         return
@@ -85,7 +73,6 @@ def _handle_click(boundary: dict | None, response: dict | None) -> None:
 
 
 def main() -> None:
-    """Точка входа Streamlit-приложения."""
     st.set_page_config(
         page_title="Coffeespot — карта локаций Москвы",
         page_icon="📍",
@@ -112,7 +99,7 @@ def main() -> None:
         key="moscow_map",
         height=MAP_HEIGHT,
         use_container_width=True,
-        # Возвращаем только клики: движение и зум не перезапускают скрипт.
+        # Только клики: панорамирование и зум не перезапускают скрипт.
         returned_objects=["last_clicked"],
     )
 
