@@ -11,3 +11,4 @@ streamlit-folium==0.28.1
 psycopg[binary]==3.3.10
 SQLAlchemy==2.1.10
 GeoAlchemy2==0.21.0
+scipy==1.18.1

@@ -27,6 +27,7 @@ SCHEMA_SQL = ROOT / "db" / "schema.sql"
 PROCESSED_DIR = ROOT / "data" / "processed"
 REPORTS_DIR = ROOT / "data" / "reports"
 GEOCODE_DB = PROCESSED_DIR / "geocoding.sqlite"
+BOUNDARY_FILE = ROOT / "data" / "raw" / "moscow_polygon.geojson"
 SUMMARY_CSV = REPORTS_DIR / "db_load_summary.csv"
 SUMMARY_TXT = REPORTS_DIR / "db_load_summary.txt"
 
@@ -58,6 +59,7 @@ CAFE_RENAMES = {
 INFRA_RENAMES = {"id": "osm_id"}
 
 DATA_TABLES = (
+    "osm.moscow_boundary",
     "osm.cafes",
     *(f"osm.{layer}" for layer in INFRA_LAYERS),
     "yandex.organizations",
@@ -69,6 +71,7 @@ DATA_TABLES = (
 )
 
 GEOMETRY_TABLES = frozenset({
+    "osm.moscow_boundary",
     "osm.cafes",
     *(f"osm.{layer}" for layer in INFRA_LAYERS),
     "geocoding.cache",
@@ -77,15 +80,24 @@ GEOMETRY_TABLES = frozenset({
 })
 
 EXPECTED_INDEXES = (
+    "osm.moscow_boundary_geom_gix",
     "osm.cafes_geom_gix",
     "osm.cafes_category_idx",
     *(f"osm.{layer}_geom_gix" for layer in INFRA_LAYERS),
+    "osm.cafes_geom_utm_gix",
+    *(f"osm.{layer}_geom_utm_gix" for layer in INFRA_LAYERS),
     "yandex.reviews_org_key_idx",
     "geocoding.cache_geom_gix",
     "geocoding.resolved_geom_gix",
     "analysis.organization_match_geom_gix",
     "analysis.organization_match_level_idx",
     "analysis.cafe_success_level_idx",
+    "analysis.stops_unique_geom_utm_gix",
+    "analysis.grid_cells_geom_gix",
+    "analysis.cell_poi_distances_cell_idx",
+    "analysis.cell_features_feature_idx",
+    "analysis.point_anchors_geom_utm_gix",
+    "analysis.point_poi_distances_key_idx",
 )
 
 
@@ -147,6 +159,30 @@ def with_point_geometry(frame: pd.DataFrame, name: str) -> gpd.GeoDataFrame:
         frame, geometry=gpd.GeoSeries(geometry, crs=STORAGE_CRS), crs=STORAGE_CRS
     )
     return ensure_wgs84(gdf, name)
+
+
+def load_moscow_boundary(conn) -> dict:
+    gdf = gpd.read_file(BOUNDARY_FILE)
+    if gdf.crs is None or gdf.crs.to_epsg() != 4326:
+        raise ValueError(
+            f"{BOUNDARY_FILE.name}: ожидается CRS EPSG:4326, получено {gdf.crs}"
+        )
+    gdf = gdf.rename_geometry("geom").reset_index(drop=True)
+    frame = gpd.GeoDataFrame(
+        {
+            "boundary_id": range(1, len(gdf) + 1),
+            "name": gdf["name"],
+            "osm_type": gdf["osm_type"],
+            "osm_id": pd.to_numeric(gdf["osm_id"], errors="coerce").astype("Int64"),
+            "source": relative(BOUNDARY_FILE),
+        },
+        geometry=gdf.geometry,
+        crs=STORAGE_CRS,
+    ).rename_geometry("geom")
+    frame.to_postgis(
+        "moscow_boundary", conn, schema="osm", if_exists="append", index=False
+    )
+    return record("osm.moscow_boundary", BOUNDARY_FILE, len(frame))
 
 
 def load_cafes(conn) -> dict:
@@ -286,13 +322,17 @@ def apply_schema(conn, recreate: bool) -> None:
 
 
 def clear_tables(conn) -> None:
+    # Производные таблицы этапа анализа ссылаются на данные этапа 1 по FK
+    # и без CASCADE блокируют TRUNCATE; после перезагрузки данных они
+    # всё равно недействительны и пересчитываются этапами analysis.
     conn.exec_driver_sql(
-        f"TRUNCATE TABLE {', '.join(DATA_TABLES)} RESTART IDENTITY"
+        f"TRUNCATE TABLE {', '.join(DATA_TABLES)} RESTART IDENTITY CASCADE"
     )
 
 
 def load_all(conn) -> list[dict]:
     records: list[dict] = []
+    records.append(load_moscow_boundary(conn))
     records.append(load_cafes(conn))
     records.extend(load_infra(conn))
     records.append(load_yandex_organizations(conn))

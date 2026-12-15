@@ -23,6 +23,11 @@ STAGE_TARGETS = {
     "history": ROOT / "data" / "reports" / "overpass_history.csv",
     "infra": ROOT / "data" / "processed" / "infra_housing.gpkg",
     "storage": ROOT / "data" / "reports" / "db_load_summary.csv",
+    "grid": ROOT / "data" / "reports" / "analysis_grid.csv",
+    "features": ROOT / "data" / "reports" / "analysis_features_summary.csv",
+    "rq1": ROOT / "data" / "reports" / "analysis_rq1.csv",
+    "rq2": ROOT / "data" / "reports" / "analysis_rq2.csv",
+    "gate": ROOT / "data" / "reports" / "analysis_gate.csv",
 }
 
 STAGE_ORDER = (
@@ -34,6 +39,11 @@ STAGE_ORDER = (
     "history",
     "infra",
     "storage",
+    "grid",
+    "features",
+    "rq1",
+    "rq2",
+    "gate",
 )
 
 
@@ -90,6 +100,36 @@ def _run_storage() -> int:
     return main([])
 
 
+def _run_grid() -> int:
+    from source.analysis_grid import main
+
+    return main([])
+
+
+def _run_features() -> int:
+    from source.analysis_features import main
+
+    return main([])
+
+
+def _run_rq1() -> int:
+    from source.analysis_rq1 import main
+
+    return main([])
+
+
+def _run_rq2() -> int:
+    from source.analysis_rq2 import main
+
+    return main([])
+
+
+def _run_gate() -> int:
+    from source.analysis_gate import main
+
+    return main([])
+
+
 STAGE_ACTIONS: dict[str, Callable[[], int]] = {
     "reviews": _run_reviews,
     "osm": _run_osm,
@@ -99,6 +139,11 @@ STAGE_ACTIONS: dict[str, Callable[[], int]] = {
     "history": _run_history,
     "infra": _run_infra,
     "storage": _run_storage,
+    "grid": _run_grid,
+    "features": _run_features,
+    "rq1": _run_rq1,
+    "rq2": _run_rq2,
+    "gate": _run_gate,
 }
 
 
