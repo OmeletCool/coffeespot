@@ -19,23 +19,23 @@ organizations_with_coordinates               1557
 coordinates_from_first_pass                  1134
 coordinates_from_retry                       423
 organizations_without_coordinates            117
-matched_exact                                241
+matched_exact                                240
 matched_high                                 133
 matched_medium                               198
-matched_low                                  659
-unmatched_total                              443
+matched_low                                  652
+unmatched_total                              451
 unmatched_no_coordinates                     117
-unmatched_no_cafe_in_radius                  326
-unmatched_share_of_all_percent               26.46
-unmatched_share_of_searchable_percent        20.94
-strong_match_share_of_searchable_percent     24.02
-cafes_total                                  5143
-cafes_with_strong_match                      372
-cafes_coverage_percent                       7.23
+unmatched_no_cafe_in_radius                  334
+unmatched_share_of_all_percent               26.94
+unmatched_share_of_searchable_percent        21.45
+strong_match_share_of_searchable_percent     23.96
+cafes_total                                  4870
+cafes_with_strong_match                      371
+cafes_coverage_percent                       7.62
 cafes_with_multiple_strong_orgs              2
 cafes_strong_match_category_coffee           113
 cafes_strong_match_category_bakery           4
-cafes_strong_match_category_unknown          255
+cafes_strong_match_category_unknown          254
 strong_matched_orgs_with_3plus_reviews       96
 
 ПРИМЕРЫ СИЛЬНЫХ СОВПАДЕНИЙ (exact / high)
@@ -123,12 +123,12 @@ Sue coffee — Москва, Валовая улица, 2-4/44с1
    опечатки и разные варианты записи снижают точность.
 3. Совпадение категории без названия даёт только medium: это может
    быть соседняя кофейня, а не та же организация.
-4. cafes.gpkg содержит 83% категории unknown, поэтому категория
-   используется как вспомогательный признак, а не основной.
+4. cafes.gpkg содержит 82% категории unknown, поэтому
+   категория используется как вспомогательный признак, а не основной.
 5. Отсутствие пары не доказывает отсутствия кофейни: её могло не быть
    в OSM либо она находится за пределами радиуса поиска.
 6. Если геокодирование адреса дало статус ambiguous, уровень exact
    понижается до high: координаты дома в этом случае менее надёжны.
 
-Кофеен с сильными совпадениями: 372
-Всего кофеен: 5143
+Кофеен с сильными совпадениями: 371
+Всего кофеен: 4870

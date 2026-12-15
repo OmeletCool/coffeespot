@@ -269,14 +269,15 @@ def write_text_report(results: pd.DataFrame, sample_sizes: dict[str, int]) -> No
             f"  {row['feature']:<26} {row['n']:>4} {row['rho']:>7.3f} "
             f"{row['p_fdr']:>9.3g} {row['ci_low']:>7.3f} {row['ci_high']:>7.3f}"
         )
-    lines.extend(["", "Все сильные пары (374 пары), число отзывов, радиус 500 м",
-                  "-" * 70])
     all_pairs = results[
         (results["anchor"] == PRIMARY_ANCHOR)
         & (results["sample"] == "all")
         & (results["target"] == PRIMARY_TARGET)
         & (results["radius_m"] == PRIMARY_RADIUS)
     ].copy()
+    pair_count = int(all_pairs["n"].max()) if not all_pairs.empty else 0
+    lines.extend(["", f"Все сильные пары ({pair_count} пар), число отзывов, "
+                  "радиус 500 м", "-" * 70])
     all_pairs["abs_rho"] = all_pairs["rho"].abs()
     for _, row in all_pairs.sort_values("abs_rho", ascending=False).head(10).iterrows():
         lines.append(

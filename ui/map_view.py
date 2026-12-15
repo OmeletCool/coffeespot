@@ -14,6 +14,7 @@ import folium
 import streamlit as st
 
 from source import moscow_bounds
+from . import formatting, layers, theme
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -115,6 +116,59 @@ def _bbox(geometry: dict | None) -> tuple[float, float, float, float]:
     lons = [point[0] for point in points]
     lats = [point[1] for point in points]
     return min(lats), min(lons), max(lats), max(lons)
+
+
+def build_layer_groups(
+    nearby: object,
+    nearest_stop: dict | None,
+    visible_layers: dict[str, bool] | None = None,
+) -> list[folium.FeatureGroup]:
+    """Собирает динамические слои окружения для feature_group_to_add."""
+    groups: list[folium.FeatureGroup] = []
+    for spec in layers.LAYER_SPECS:
+        if visible_layers is not None and not visible_layers.get(
+            spec.category, spec.default_visible
+        ):
+            continue
+        subset = nearby[nearby["category"] == spec.category]
+        if subset.empty:
+            continue
+        subset = subset.sort_values("dist_m").head(spec.limit)
+        group = folium.FeatureGroup(name=spec.title)
+        for row in subset.itertuples(index=False):
+            label = formatting.display_name(row.name, spec.title)
+            folium.CircleMarker(
+                location=[float(row.lat), float(row.lon)],
+                radius=5,
+                color=spec.color,
+                fill=True,
+                fill_color=spec.color,
+                fill_opacity=0.85,
+                weight=1,
+                tooltip=f"{spec.title}: {label} ({float(row.dist_m):.0f} м)",
+            ).add_to(group)
+        groups.append(group)
+
+    if nearest_stop is not None:
+        label = formatting.display_name(
+            nearest_stop.get("name"), "Остановка без названия"
+        )
+        stop_group = folium.FeatureGroup(name="Ближайшая остановка")
+        folium.CircleMarker(
+            location=[float(nearest_stop["lat"]), float(nearest_stop["lon"])],
+            radius=9,
+            color=theme.NEAREST_STOP_COLOR,
+            fill=True,
+            fill_color=theme.NEAREST_STOP_COLOR,
+            fill_opacity=0.9,
+            weight=2,
+            tooltip=(
+                f"Ближайшая остановка: {label} "
+                f"({float(nearest_stop['dist_m']):.0f} м)"
+            ),
+        ).add_to(stop_group)
+        groups.append(stop_group)
+    return groups
 
 
 def build_map(

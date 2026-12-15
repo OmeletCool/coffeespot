@@ -26,6 +26,8 @@ from .load_db import split_sql
 ROOT = Path(__file__).resolve().parent.parent
 REPORTS_DIR = ROOT / "data" / "reports"
 MODEL_SQL = ROOT / "db" / "analysis_model.sql"
+CONTEXT_SQL = ROOT / "db" / "point_context.sql"
+SQL_FILES = (MODEL_SQL, CONTEXT_SQL)
 
 SUMMARY_CSV = REPORTS_DIR / "analysis_model.csv"
 SUMMARY_TXT = REPORTS_DIR / "analysis_model.txt"
@@ -124,6 +126,7 @@ class LocationScore:
     score: float
     raw_similarity: float
     factors: pd.DataFrame
+    features: dict[str, float]
 
 
 def _prepare_series(values: pd.Series, spec: ModelFeature) -> pd.Series:
@@ -316,19 +319,26 @@ def score_point(
     explain: bool = True,
 ) -> LocationScore:
     """Считает оценку точки и вклад каждого признака в пунктах шкалы."""
-    quantiles = model.encode(features)
+    prepared = {
+        spec.column: _prepare_value(features.get(spec.column), spec)
+        for spec in MODEL_FEATURES
+    }
+    quantiles = model.encode(prepared)
     likeness = model._orient(quantiles)
     raw_score = float(np.dot(likeness, model.weight_vector))
     score = model.score_from_raw(raw_score)
 
     if not explain:
         return LocationScore(
-            score=score, raw_similarity=raw_score, factors=pd.DataFrame()
+            score=score,
+            raw_similarity=raw_score,
+            factors=pd.DataFrame(),
+            features=prepared,
         )
 
     rows: list[dict] = []
     for index, spec in enumerate(MODEL_FEATURES):
-        value = _prepare_value(features.get(spec.column), spec)
+        value = prepared[spec.column]
         typical_value = float(model.reference_medians[spec.column])
         typical_quantile = _empirical_cdf(
             model.reference_sorted[spec.column], typical_value
@@ -368,17 +378,22 @@ def score_point(
         columns=["abs_contribution"]
     )
     return LocationScore(
-        score=score, raw_similarity=raw_score, factors=factors
+        score=score,
+        raw_similarity=raw_score,
+        factors=factors,
+        features=prepared,
     )
 
 
 def apply_model_sql(engine: Engine) -> None:
-    statements = split_sql(MODEL_SQL.read_text(encoding="utf-8"))
-    total = len(statements)
     with engine.begin() as conn:
-        for index, statement in enumerate(statements, start=1):
-            print(f"  [{index}/{total}] {statement[:60].splitlines()[0]}")
-            conn.exec_driver_sql(statement)
+        for path in SQL_FILES:
+            statements = split_sql(path.read_text(encoding="utf-8"))
+            total = len(statements)
+            for index, statement in enumerate(statements, start=1):
+                print(f"  {path.name} [{index}/{total}] "
+                      f"{statement[:60].splitlines()[0]}")
+                conn.exec_driver_sql(statement)
 
 
 def load_reference_wide(engine: Engine) -> pd.DataFrame:
