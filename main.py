@@ -28,6 +28,7 @@ STAGE_TARGETS = {
     "rq1": ROOT / "data" / "reports" / "analysis_rq1.csv",
     "rq2": ROOT / "data" / "reports" / "analysis_rq2.csv",
     "gate": ROOT / "data" / "reports" / "analysis_gate.csv",
+    "model": ROOT / "data" / "reports" / "analysis_model.csv",
 }
 
 STAGE_ORDER = (
@@ -44,6 +45,7 @@ STAGE_ORDER = (
     "rq1",
     "rq2",
     "gate",
+    "model",
 )
 
 
@@ -130,6 +132,12 @@ def _run_gate() -> int:
     return main([])
 
 
+def _run_model() -> int:
+    from source.location_model import main
+
+    return main([])
+
+
 STAGE_ACTIONS: dict[str, Callable[[], int]] = {
     "reviews": _run_reviews,
     "osm": _run_osm,
@@ -144,6 +152,7 @@ STAGE_ACTIONS: dict[str, Callable[[], int]] = {
     "rq1": _run_rq1,
     "rq2": _run_rq2,
     "gate": _run_gate,
+    "model": _run_model,
 }
 
 

@@ -442,3 +442,19 @@ CREATE TABLE IF NOT EXISTS analysis.point_features (
     value    double precision,
     PRIMARY KEY (org_key, anchor, radius_m, feature)
 );
+-- Референс модели сходства: окружение всех существующих кофеен OSM.
+CREATE TABLE IF NOT EXISTS analysis.model_reference_features (
+    osm_type  text NOT NULL,
+    osm_id    bigint NOT NULL,
+    radius_m  integer NOT NULL,
+    feature   text NOT NULL,
+    value     double precision NOT NULL,
+    PRIMARY KEY (osm_type, osm_id, radius_m, feature),
+    FOREIGN KEY (osm_type, osm_id) REFERENCES osm.cafes (osm_type, osm_id)
+);
+
+CREATE INDEX IF NOT EXISTS model_reference_features_feature_idx
+    ON analysis.model_reference_features (feature, radius_m);
+CREATE TABLE IF NOT EXISTS analysis.model_calibration (
+    raw_score double precision NOT NULL
+);

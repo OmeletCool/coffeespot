@@ -29,7 +29,8 @@ coffeespot/
 ├── app.py                       # Streamlit-приложение: карта, выбор точки
 ├── main.py                      # оркестратор этапов
 ├── db/
-│   └── schema.sql               # DDL: схемы и таблицы PostgreSQL + PostGIS
+│   ├── schema.sql               # DDL: схемы и таблицы PostgreSQL + PostGIS
+│   └── analysis_model.sql       # референс модели и функция признаков точки
 ├── ui/
 │   ├── map_view.py              # карта: граница, лимиты, пин
 │   └── panel.py                 # панель точки и кнопка «Рассчитать»
@@ -43,6 +44,7 @@ coffeespot/
     ├── extract_infrastructure.py# слои инфраструктуры из PBF
     ├── match_osm.py             # сопоставление организаций с OSM
     ├── load_db.py               # загрузка данных в PostgreSQL + PostGIS
+    ├── location_model.py        # модель сходства 0–100 и объяснение факторов
     ├── overpass_history.py      # клиент исторического Overpass
     └── overpass_history_check.py# историческая сверка выборки
 ```
@@ -59,6 +61,7 @@ coffeespot/
 | history | `source.overpass_history_check` | выборка → `overpass_history.csv` |
 | infra | `source.extract_infrastructure` | PBF → `infra_*.gpkg` |
 | storage | `source.load_db` | подготовленные данные → PostgreSQL + PostGIS, `db_load_summary.*` |
+| model | `source.location_model` | признаки окружения → оценка 0–100 и факторы, `analysis_model.*` |
 
 ## Запуск
 
@@ -106,7 +109,9 @@ SRID 4326 и наличие GiST-индексов. Флаг `--recreate` уда�
 Фундамент приложения (Этап 4): карта Москвы с выделенной границей,
 выбор точки кликом, кнопка «Рассчитать», подложка на данных
 OpenStreetMap, граница читается из локального
-`data/raw/moscow_polygon.geojson`.
+`data/raw/moscow_polygon.geojson`. Модель оценки 0–100 и объяснение
+факторов готовы в `source/location_model.py` и подключаются к интерфейсу
+на следующем шаге.
 
 ```
 python -m streamlit run app.py
