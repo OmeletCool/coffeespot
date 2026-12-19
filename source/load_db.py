@@ -1,7 +1,7 @@
 """Загрузка подготовленных данных coffeespot в PostgreSQL + PostGIS.
 
 Артефакты Этапа 1 читаются из data/ и загружаются по DDL db/schema.sql.
-DSN — из --dsn или COFFEESPOT_DSN; отчёт — data/reports/db_load_summary.*
+DSN — из --dsn, COFFEESPOT_DSN или .env; отчёт — data/reports/db_load_summary.*
 """
 
 from __future__ import annotations
@@ -109,10 +109,28 @@ def normalize_dsn(dsn: str) -> str:
     return dsn
 
 
+def _read_dotenv(path: Path) -> dict[str, str]:
+    if not path.exists():
+        return {}
+    values: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        values[key.strip()] = value.strip().strip('"').strip("'")
+    return values
+
+
 def resolve_dsn(cli_dsn: str | None) -> str:
     dsn = cli_dsn or os.environ.get("COFFEESPOT_DSN", "")
     if not dsn:
-        raise SystemExit("Не задан DSN: укажите --dsn или COFFEESPOT_DSN")
+        dsn = _read_dotenv(ROOT / ".env").get("COFFEESPOT_DSN", "")
+    if not dsn:
+        raise SystemExit(
+            "Не задан DSN: укажите --dsn, задайте COFFEESPOT_DSN "
+            "или создайте .env по образцу .env.example"
+        )
     return normalize_dsn(dsn)
 
 

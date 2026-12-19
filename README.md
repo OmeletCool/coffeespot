@@ -97,7 +97,17 @@ PostgreSQL 19 + PostGIS 3.7, база `coffeespot`, расширение `postgi
 `ST_Transform(geom, 32637)`, чтобы не смешивать градусы и метры.
 DDL — `db/schema.sql`.
 
-DSN задаётся переменной окружения `COFFEESPOT_DSN`:
+DSN читается из переменной окружения `COFFEESPOT_DSN`, а если она не
+задана — из локального файла `.env` в корне проекта. Один раз создать
+`.env` по образцу `.env.example` и вписать свой пароль:
+
+```bat
+copy .env.example .env
+```
+
+Файл `.env` в `.gitignore` и в репозиторий не попадает. Пример строки:
+`COFFEESPOT_DSN=postgresql+psycopg://postgres:ПАРОЛЬ@localhost:5432/coffeespot`.
+Без файла можно передать `--dsn`.
 
 ```
 python -m source.load_db --recreate    # пересоздать схемы и залить данные
@@ -120,9 +130,9 @@ OpenStreetMap, граница читается из `data/raw/moscow_polygon.geo
 Оценка считается моделью `source/location_model.py` по PostGIS и не
 является вероятностью прибыли.
 
-Перед запуском задайте `COFFEESPOT_DSN` (модель и окружение читаются из
-PostgreSQL + PostGIS; этапы `storage`, `grid`, `features`, `model`
-должны быть выполнены):
+Перед запуском должен быть задан DSN через `.env` или `COFFEESPOT_DSN`
+(модель и окружение читаются из PostgreSQL + PostGIS; этапы `storage`,
+`grid`, `features`, `model` должны быть выполнены):
 
 ```
 python -m streamlit run app.py
