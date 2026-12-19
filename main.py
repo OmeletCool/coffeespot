@@ -20,7 +20,6 @@ STAGE_TARGETS = {
     "map": ROOT / "data" / "reports" / "cafes_map.html",
     "geocode": ROOT / "data" / "reports" / "geocode_resolved.csv",
     "match": ROOT / "data" / "reports" / "osm_match.csv",
-    "history": ROOT / "data" / "reports" / "overpass_history.csv",
     "infra": ROOT / "data" / "processed" / "infra_housing.gpkg",
     "storage": ROOT / "data" / "reports" / "db_load_summary.csv",
     "grid": ROOT / "data" / "reports" / "analysis_grid.csv",
@@ -37,7 +36,6 @@ STAGE_ORDER = (
     "map",
     "geocode",
     "match",
-    "history",
     "infra",
     "storage",
     "grid",
@@ -79,12 +77,6 @@ def _run_geocode() -> int:
 
 def _run_match() -> int:
     from source.match_osm import main
-
-    return main()
-
-
-def _run_history() -> int:
-    from source.overpass_history_check import main
 
     return main()
 
@@ -144,7 +136,6 @@ STAGE_ACTIONS: dict[str, Callable[[], int]] = {
     "map": _run_map,
     "geocode": _run_geocode,
     "match": _run_match,
-    "history": _run_history,
     "infra": _run_infra,
     "storage": _run_storage,
     "grid": _run_grid,

@@ -2,17 +2,16 @@
 
 Сопоставление кофеен Москвы из OpenStreetMap с организациями Yandex Geo
 Reviews 2023 и оценка мест по окружающей инфраструктуре.
-Результаты зафиксированы на срез 2026 года.
+Снимок OSM — 01.01.2024, отзывы — за 2023 год.
 
 ## Данные и лицензии
 
 - Yandex Geo Reviews Dataset 2023 — отзывы и оценки (MIT):
   `github.com/yandex/geo-reviews-dataset-2023`, зеркало
   `d0rj/geo-reviews-dataset-2023` на Hugging Face.
-- OpenStreetMap, PBF Центрального ФО с Geofabrik — кафе, инфраструктура,
-  контур Москвы (ODbL 1.0, © OpenStreetMap contributors).
+- OpenStreetMap, PBF Центрального ФО (снимок 01.01.2024) — кафе,
+  инфраструктура; контур Москвы (ODbL 1.0, © OpenStreetMap contributors).
 - Nominatim — координаты по адресам (ODbL 1.0).
-- Overpass API, Attic Data — состояние OSM на 2023-07-31 (ODbL 1.0).
 
 Исходники в репозиторий не входят; результаты всех этапов сохранены в
 `data/` (CSV-отчёты, `*.gpkg`, геокодированный кэш-итог, карта).
@@ -20,7 +19,13 @@ Reviews 2023 и оценка мест по окружающей инфрастр
 | Файл для `data/raw/` | Размер, байт | sha256 |
 |---|---|---|
 | `geo-reviews-2023.parquet` | 170 880 716 | `10dee53b12dd9dc99b499f9d3fdc0617fd46ac3ebd594654fa5e89e0314a040f` |
-| `central-fed-district-latest.osm.pbf` | 888 086 973 | `8e878d6ec32e16fde014d40a52890656c83a9a90528dfac2d840ad9d75d9cf28` |
+| `central-fed-district-240101.osm.pbf` | 771 197 216 | `87d3e196e91d9922e78bb319b0d02ee7d0b1677b844065d9dfceb03425a9d2d5` |
+
+Результаты геокодирования зафиксированы в репозитории как входные
+данные: `data/processed/geocoding.sqlite` (кэш Nominatim) и
+`data/reports/geocode_resolved.csv` (итоговые координаты 1 674
+организаций). Этап `geocode` для воспроизведения не требуется — он
+нужен только для пересборки координат с нуля.
 
 ## Структура
 
@@ -48,9 +53,7 @@ coffeespot/
     ├── match_osm.py             # сопоставление организаций с OSM
     ├── load_db.py               # загрузка данных в PostgreSQL + PostGIS
     ├── location_model.py        # модель сходства 0–100 и объяснение факторов
-    ├── point_context.py         # объекты вокруг точки и ближайшая остановка
-    ├── overpass_history.py      # клиент исторического Overpass
-    └── overpass_history_check.py# историческая сверка выборки
+    └── point_context.py         # объекты вокруг точки и ближайшая остановка
 ```
 
 ## Этапы
@@ -60,9 +63,8 @@ coffeespot/
 | reviews | `source.yandex_success` | parquet → `yandex_coffee_moscow_orgs.csv` |
 | osm | `source.osm_cafes` | PBF → `cafes.gpkg`, отчёты качества |
 | map | `source.osm_cafes` | `cafes.gpkg` → `cafes_map.html` |
-| geocode | `source.geocode` | организации → `geocode_resolved.csv` |
+| geocode | `source.geocode` | организации → `geocode_resolved.csv` (необязателен: результат зафиксирован в репозитории) |
 | match | `source.match_osm` | координаты + кафе → `osm_match.csv`, `cafes_with_success.gpkg` |
-| history | `source.overpass_history_check` | выборка → `overpass_history.csv` |
 | infra | `source.extract_infrastructure` | PBF → `infra_*.gpkg` |
 | storage | `source.load_db` | подготовленные данные → PostgreSQL + PostGIS, `db_load_summary.*` |
 | model | `source.location_model` | признаки окружения → оценка 0–100 и факторы, `analysis_model.*` |
@@ -81,9 +83,9 @@ python main.py --stage match   # этап выполнится, только е�
 ```
 
 Пересбор с нуля: положить оба файла из таблицы в `data/raw/`, затем
-`python main.py --stage all --force`. Этапы `geocode` и `history`
-обращаются к Nominatim и Overpass, соблюдая их лимиты (1 запрос/с и
-пауза 3 с между запросами).
+`python main.py --stage all --force`. Этап `geocode` по умолчанию
+пропускается (результат координат зафиксирован в репозитории); для его
+пересборки нужны сеть и лимит Nominatim 1 запрос/с.
 
 ## База данных
 
@@ -141,14 +143,14 @@ python -m streamlit run app.py
   идут только `exact` и `high`.
 - Популярность — по числу отзывов и оценкам; это прокси внимания, а не
   прибыль организации.
-- Историческая сверка 25 организаций: запрос состояния OSM на
-  2023-07-31 через Overpass Attic Data.
 
 ## Ограничения
 
 - Координаты Nominatim указывают на здание, а не на вход в кофейню;
   сопоставление приблизительное.
-- PBF — снимок «latest» на дату скачивания (sha256 выше), поэтому
-  данные OSM воспроизводятся только на этом снимке.
+- PBF — датированный снимок OSM на 01.01.2024 (sha256 выше); данные
+  воспроизводятся только на этом снимке. Отзывы относятся к 2023 году,
+  поэтому часть расхождений объясняется открытиями и закрытиями внутри
+  2023 года.
 - Названия сравниваются по словам: латиница, переименования и опечатки
   снижают точность.

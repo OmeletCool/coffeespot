@@ -223,12 +223,16 @@ __marimo__/
 data/raw/
 *.osm.pbf
 
-data/processed/
+data/processed/*
 *.gpkg
 
-data/reports/
+data/reports/*
 *.csv
 *.html
+
+# Результаты геокодирования — фиксированные входные данные (без Nominatim).
+!data/processed/geocoding.sqlite
+!data/reports/geocode_resolved.csv
 
 .clinerules/
 

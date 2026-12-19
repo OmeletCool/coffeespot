@@ -9,7 +9,7 @@ import pandas as pd
 from pyrosm import OSM
 
 ROOT = Path(__file__).resolve().parent.parent
-PBF_PATH = ROOT / "data" / "raw" / "central-fed-district-latest.osm.pbf"
+PBF_PATH = ROOT / "data" / "raw" / "central-fed-district-240101.osm.pbf"
 POLYGON_FILE = ROOT / "data" / "raw" / "moscow_polygon.geojson"
 OUTPUT_DIR = ROOT / "data" / "processed"
 REPORT_DIR = ROOT / "data" / "reports"
