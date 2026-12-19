@@ -14,6 +14,14 @@ from typing import Callable
 
 ROOT = Path(__file__).resolve().parent
 
+RAW_PBF = ROOT / "data" / "raw" / "central-fed-district-240101.osm.pbf"
+RAW_PARQUET = ROOT / "data" / "raw" / "geo-reviews-2023.parquet"
+STAGE_INPUTS = {
+    "reviews": (RAW_PARQUET,),
+    "osm": (RAW_PBF,),
+    "infra": (RAW_PBF,),
+}
+
 STAGE_TARGETS = {
     "reviews": ROOT / "data" / "reports" / "yandex_coffee_moscow_orgs.csv",
     "osm": ROOT / "data" / "processed" / "cafes.gpkg",
@@ -147,6 +155,17 @@ STAGE_ACTIONS: dict[str, Callable[[], int]] = {
 }
 
 
+def _check_inputs(name: str) -> None:
+    missing = [path for path in STAGE_INPUTS.get(name, ()) if not path.exists()]
+    if not missing:
+        return
+    names = ", ".join(path.relative_to(ROOT).as_posix() for path in missing)
+    raise SystemExit(
+        f"[{name}] нет входных файлов: {names}. "
+        "Положите их в data/raw по таблице из README («Данные и лицензии»)."
+    )
+
+
 def run_stage(name: str, force: bool) -> int:
     target = STAGE_TARGETS[name]
 
@@ -157,13 +176,18 @@ def run_stage(name: str, force: bool) -> int:
         )
         return 0
 
+    _check_inputs(name)
     print(f"[{name}] выполняется...")
     return STAGE_ACTIONS[name]()
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Оркестратор этапов проекта coffeespot"
+        description="Оркестратор этапов проекта coffeespot",
+        epilog=(
+            "Примеры: python main.py --stage all --force; "
+            "python main.py --stage model --force"
+        ),
     )
     parser.add_argument(
         "--stage",
@@ -188,6 +212,10 @@ def main(argv: list[str] | None = None) -> int:
             target = STAGE_TARGETS[name]
             status = "готово" if target.exists() else "нет"
             print(f"{name:<10} {target.relative_to(ROOT)} ({status})")
+        print()
+        print("Все этапы:  python main.py --stage all --force")
+        print("Один этап:  python main.py --stage <этап> [--force]")
+        print("Входные данные: data/raw (README), DSN: .env или COFFEESPOT_DSN")
         return 0
 
     stages = STAGE_ORDER if args.stage == "all" else (args.stage,)

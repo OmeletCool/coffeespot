@@ -4,6 +4,18 @@
 Reviews 2023 и оценка мест по окружающей инфраструктуре.
 Снимок OSM — 01.01.2024, отзывы — за 2023 год.
 
+## Быстрый старт
+
+1. Скопировать `.env.example` в `.env` и вписать пароль PostgreSQL.
+2. Положить в `data/raw/` файлы из таблицы ниже (`geo-reviews-2023.parquet`
+   и `central-fed-district-240101.osm.pbf`).
+3. Собрать данные и загрузить в PostGIS: `python main.py --stage all --force`.
+4. Запустить приложение: `python -m streamlit run app.py`.
+
+Нужны Python 3.13, зависимости (`pip install -r requirements.txt`) и
+запущенный PostgreSQL + PostGIS с базой `coffeespot`. Этап `geocode`
+пропускается: координаты уже зафиксированы в репозитории.
+
 ## Данные и лицензии
 
 - Yandex Geo Reviews Dataset 2023 — отзывы и оценки (MIT):
@@ -13,8 +25,9 @@ Reviews 2023 и оценка мест по окружающей инфрастр
   инфраструктура; контур Москвы (ODbL 1.0, © OpenStreetMap contributors).
 - Nominatim — координаты по адресам (ODbL 1.0).
 
-Исходники в репозиторий не входят; результаты всех этапов сохранены в
-`data/` (CSV-отчёты, `*.gpkg`, геокодированный кэш-итог, карта).
+Тяжёлые исходники и результаты расчётов в репозиторий не входят (кроме
+зафиксированных результатов геокодирования): после запуска этапов они
+появляются в `data/` (CSV-отчёты, `*.gpkg`, карта).
 
 | Файл для `data/raw/` | Размер, байт | sha256 |
 |---|---|---|
@@ -33,9 +46,13 @@ Reviews 2023 и оценка мест по окружающей инфрастр
 coffeespot/
 ├── app.py                       # Streamlit-приложение: карта, выбор точки
 ├── main.py                      # оркестратор этапов
+├── .env.example                 # шаблон DSN (скопировать в .env)
 ├── db/
 │   ├── schema.sql               # DDL: схемы и таблицы PostgreSQL + PostGIS
-│   └── analysis_model.sql       # референс модели и функция признаков точки
+│   ├── analysis_grid.sql        # сетка ячеек 500 м
+│   ├── analysis_features.sql    # признаки окружения и представления POI
+│   ├── analysis_model.sql       # референс модели и функция признаков точки
+│   └── point_context.sql        # SQL-функции окружения точки для приложения
 ├── ui/
 │   ├── map_view.py              # карта: граница, лимиты, пин, слои
 │   ├── panel.py                 # точка, оценка, факторы, окружение
@@ -51,9 +68,18 @@ coffeespot/
     ├── moscow_bounds.py         # проверка принадлежности Москве
     ├── extract_infrastructure.py# слои инфраструктуры из PBF
     ├── match_osm.py             # сопоставление организаций с OSM
+    ├── name_similarity.py       # сходство названий организаций и OSM-объектов
     ├── load_db.py               # загрузка данных в PostgreSQL + PostGIS
+    ├── db.py                    # движок SQLAlchemy по DSN
+    ├── analysis_common.py       # общие функции анализа (FDR, тесты, бутстрап)
+    ├── analysis_grid.py         # этап grid: сетка 500 м
+    ├── analysis_features.py     # этап features: признаки окружения
+    ├── analysis_rq1.py          # этап rq1: наличие кофейни
+    ├── analysis_rq2.py          # этап rq2: успешность кофейни
+    ├── analysis_gate.py         # этап gate: выбор семантики модели
     ├── location_model.py        # модель сходства 0–100 и объяснение факторов
-    └── point_context.py         # объекты вокруг точки и ближайшая остановка
+    ├── point_context.py         # объекты вокруг точки и ближайшая остановка
+    └── presentation_figures.py  # презентационные графики по отчётам
 ```
 
 ## Этапы
@@ -67,7 +93,15 @@ coffeespot/
 | match | `source.match_osm` | координаты + кафе → `osm_match.csv`, `cafes_with_success.gpkg` |
 | infra | `source.extract_infrastructure` | PBF → `infra_*.gpkg` |
 | storage | `source.load_db` | подготовленные данные → PostgreSQL + PostGIS, `db_load_summary.*` |
+| grid | `source.analysis_grid` | PostGIS → `analysis.grid_cells`, `analysis_grid.*` |
+| features | `source.analysis_features` | ячейки + POI → `analysis.cell_features`, `analysis_features_summary.*` |
+| rq1 | `source.analysis_rq1` | признаки ячеек → `analysis_rq1.*` |
+| rq2 | `source.analysis_rq2` | признаки точек → `analysis_rq2.*` |
+| gate | `source.analysis_gate` | RQ2 → `analysis_gate.*`, код решения |
 | model | `source.location_model` | признаки окружения → оценка 0–100 и факторы, `analysis_model.*` |
+
+Презентационные графики по готовым отчётам (11 PNG в
+`data/reports/presentation/`, без БД): `python -m source.presentation_figures`.
 
 ## Запуск
 

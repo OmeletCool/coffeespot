@@ -11,7 +11,7 @@ import geopandas as gpd
 import pandas as pd
 from shapely import STRtree
 
-from .overpass_history import name_similarity
+from .name_similarity import name_similarity
 from .yandex_success import (
     MATCH_EXACT,
     MATCH_HIGH,
